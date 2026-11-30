@@ -236,6 +236,9 @@ public class S3EncryptionClientCompatibilityTest {
         v4Client.close();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+    //= type=test
+    //# When AES/GCM is selected, OnDecrypt MUST decrypt the [encrypted data key ciphertext](../structures.md#ciphertext) using AES-GCM.
     @RetryingTest(3)
     public void AesGcmV2toV3() {
         final String objectKey = appendTestSuffix("aes-gcm-v2-to-v3");
