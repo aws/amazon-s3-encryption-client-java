@@ -31,6 +31,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         private static final String KEY_PROVIDER_INFO = "AES";
         private static final String CIPHER_ALGORITHM = "AES";
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+        //# If decryption using AES is attempted while legacy wrapping algorithms are not enabled, OnDecrypt MUST throw an exception.
         @Override
         public boolean isLegacy() {
             return true;
@@ -58,6 +60,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         private static final String KEY_PROVIDER_INFO = "AESWrap";
         private static final String CIPHER_ALGORITHM = "AESWrap";
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+        //# If decryption using AESWrap is attempted while legacy wrapping algorithms are not enabled, OnDecrypt MUST throw an exception.
         @Override
         public boolean isLegacy() {
             return true;
@@ -161,6 +165,10 @@ public class AesKeyring extends RawKeyring<SecretKey> {
                 aADBytes = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
             }
             cipher.updateAAD(aADBytes);
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+            //# If decryption fails, OnDecrypt MUST throw an exception and MUST NOT set the plaintext data key.
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+            //# If decryption succeeds, OnDecrypt MUST set the resulting plaintext data key on the output DecryptionMaterials and return the output DecryptionMaterials.
             return cipher.doFinal(ciphertext);
         }
     };
@@ -172,6 +180,10 @@ public class AesKeyring extends RawKeyring<SecretKey> {
 
         _wrappingKey = builder._wrappingKey;
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+        //# The AesKeyring MUST choose the wrapping algorithm from the Key Provider Info of the Encrypted Data Key, using the table in [Supported Wrapping Algorithms](#supported-wrapping-algorithms).
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+        //# If the Key Provider Info is not "AES/GCM", "AESWrap", or "AES", OnDecrypt MUST throw an exception.
         decryptDataKeyStrategies.put(_aesStrategy.keyProviderInfo(), _aesStrategy);
         decryptDataKeyStrategies.put(_aesWrapStrategy.keyProviderInfo(), _aesWrapStrategy);
         decryptDataKeyStrategies.put(_aesGcmStrategy.keyProviderInfo(), _aesGcmStrategy);
@@ -191,6 +203,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         return _aesGcmStrategy;
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+    //# The AesKeyring MUST implement the OnDecrypt operation.
     @Override
     protected Map<String, DecryptDataKeyStrategy> decryptDataKeyStrategies() {
         return decryptDataKeyStrategies;

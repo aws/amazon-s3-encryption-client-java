@@ -711,6 +711,9 @@ public class S3EncryptionClientCompatibilityTest {
     }
 
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+    //= type=test
+    //# If the Key Provider Info is not "AES/GCM", "AESWrap", or "AES", OnDecrypt MUST throw an exception.
     @RetryingTest(3)
     public void RsaV1toV3AesFails() {
         final String objectKey = appendTestSuffix("v1-rsa-to-v3-aes-fails");
@@ -1628,6 +1631,9 @@ public class S3EncryptionClientCompatibilityTest {
         s3Client.close();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+    //= type=test
+    //# If decryption using AES is attempted while legacy wrapping algorithms are not enabled, OnDecrypt MUST throw an exception.
     @RetryingTest(3)
     public void AesCbcV1toV3FailsWhenLegacyKeyringDisabled() {
         final String objectKey = appendTestSuffix("fails-aes-cbc-v1-to-v3-when-legacy-keyring-disabled");
@@ -1668,6 +1674,9 @@ public class S3EncryptionClientCompatibilityTest {
         s3Client.close();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+    //= type=test
+    //# If decryption using AESWrap is attempted while legacy wrapping algorithms are not enabled, OnDecrypt MUST throw an exception.
     @RetryingTest(3)
     public void AesWrapV1toV3FailsWhenLegacyModeDisabled() {
         final String objectKey = appendTestSuffix("aes-wrap-v1-to-v3");

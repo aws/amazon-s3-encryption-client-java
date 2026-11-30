@@ -223,6 +223,9 @@ public class S3EncryptionClientReEncryptInstructionFileWithAdditionalDecryptionM
         );
         assertEquals(input, decryptedObject.asUtf8String());
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#ondecrypt
+        //= type=test
+        //# If decryption fails, OnDecrypt MUST throw an exception and MUST NOT set the plaintext data key.
         // Verify the original client can no longer decrypt the object with the original keyring
         try {
             originalClient.getObjectAsBytes(
