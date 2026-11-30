@@ -78,6 +78,9 @@ public class S3EncryptionClientCompatibilityTest {
         RSA_KEY_PAIR = keyPairGen.generateKeyPair();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+    //= type=test
+    //# The AesKeyring MUST support decryption using AES.
     @RetryingTest(3)
     public void AesCbcV1toV3() {
         final String objectKey = appendTestSuffix("aes-cbc-v1-to-v3");
@@ -165,6 +168,9 @@ public class S3EncryptionClientCompatibilityTest {
         s3Client.close();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+    //= type=test
+    //# The AesKeyring MUST support decryption using AESWrap.
     @RetryingTest(3)
     public void AesWrapV1toV3() {
         final String objectKey = appendTestSuffix("aes-wrap-v1-to-v3");
