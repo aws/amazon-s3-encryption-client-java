@@ -57,15 +57,7 @@ public abstract class RawKeyring<T> extends S3Keyring {
     public EncryptionMaterials modifyMaterialsForRawKeyring(
             EncryptionMaterials materials
     ) {
-        // Java logs a warning instead of throwing, so existing callers that pass an encryption context keep working.
-        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
-        //= type=exception
-        //# If the input encryption materials contain a non-empty encryption context, OnEncrypt SHOULD throw an exception.
-        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
-        //# If throwing an exception would be a breaking change for an existing implementation, OnEncrypt MUST NOT throw solely because the encryption context is non-empty.
         warnIfEncryptionContextIsPresent(materials);
-        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
-        //# If a non-empty Materials Description was provided on initialization, OnEncrypt MUST set it on the [encryption materials](../structures.md#encryption-materials).
         if (_materialsDescription != null && !_materialsDescription.isEmpty()) {
             materials =
                     materials
@@ -95,8 +87,6 @@ public abstract class RawKeyring<T> extends S3Keyring {
                                 .executionAttributes()
                                 .getOptionalAttribute(S3EncryptionClient.ENCRYPTION_CONTEXT)
                 )
-                //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
-                //# If throwing an exception would be a breaking change for an existing implementation, OnEncrypt MUST emit a warning that the encryption context provides no security benefit when using the AesKeyring.
                 .ifPresent(ctx ->
                         LogFactory
                                 .getLog(getClass())

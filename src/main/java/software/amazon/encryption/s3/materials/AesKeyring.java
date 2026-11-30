@@ -81,6 +81,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         }
     };
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+    //# The AesKeyring MUST implement the OnEncrypt operation.
     private final DataKeyStrategy _aesGcmStrategy = new DataKeyStrategy() {
 
         //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
@@ -96,6 +98,16 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             return false;
         }
 
+        // Java logs a warning instead of throwing, so existing callers that pass an encryption context keep working.
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+        //= type=exception
+        //# If the input encryption materials contain a non-empty encryption context, OnEncrypt SHOULD throw an exception.
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+        //# If throwing an exception would be a breaking change for an existing implementation, OnEncrypt MUST NOT throw solely because the encryption context is non-empty.
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+        //# If throwing an exception would be a breaking change for an existing implementation, OnEncrypt MUST emit a warning that the encryption context provides no security benefit when using the AesKeyring.
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+        //# If a non-empty Materials Description was provided on initialization, OnEncrypt MUST set it on the [encryption materials](../structures.md#encryption-materials).
         @Override
         public EncryptionMaterials modifyMaterials(EncryptionMaterials materials) {
             return modifyMaterialsForRawKeyring(materials);
@@ -106,6 +118,10 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             return KEY_PROVIDER_INFO;
         }
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+        //# If the input encryption materials do not contain a plaintext data key, OnEncrypt MUST generate one using a cryptographically secure random number generator.
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+        //# The generated plaintext data key MUST have the data-key length specified by the algorithm suite in the encryption materials.
         @Override
         public EncryptionMaterials generateDataKey(EncryptionMaterials materials) {
             return defaultGenerateDataKey(materials);
@@ -144,6 +160,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             cipher.updateAAD(aADBytes);
             //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
             //# - The plaintext MUST be the plaintext data key in the encryption materials.
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+            //# If AES-GCM encryption does not succeed, OnEncrypt MUST throw an exception.
             byte[] ciphertext = cipher.doFinal(materials.plaintextDataKey());
 
             //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
@@ -153,6 +171,12 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             System.arraycopy(iv, 0, encodedBytes, 0, iv.length);
             System.arraycopy(ciphertext, 0, encodedBytes, iv.length, ciphertext.length);
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+            //# If AES-GCM encryption succeeds, OnEncrypt MUST add an [encrypted data key](../structures.md#encrypted-data-key) to the output encryption materials.
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+            //# - The Key Provider ID MUST be "S3Keyring".
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+            //# OnEncrypt MUST return the output EncryptionMaterials containing the plaintext data key and encrypted data key.
             return encodedBytes;
         }
 
