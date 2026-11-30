@@ -198,6 +198,14 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         return decryptDataKeyStrategies;
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# On initialization, the caller MAY provide a Materials Description, a map of string keys to string values which describes the wrapping key.
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# The AesKeyring MAY support additional decryption key material, represented as a map from Materials Description to AES wrapping key.
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# On initialization, the caller MAY provide the option to enable legacy wrapping algorithms.
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# If the caller does not provide the option to enable legacy wrapping algorithms, legacy wrapping algorithms MUST be disabled.
     public static class Builder extends RawKeyring.Builder<AesKeyring, Builder, SecretKey> {
         private SecretKey _wrappingKey;
 
