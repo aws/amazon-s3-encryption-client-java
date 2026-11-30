@@ -1,0 +1,14 @@
+// The AES Keyring in S3EC Java does not validate the length of AES wrapping keys.
+// A key that is not 128, 192, or 256 bits fails when the JCE cipher first uses it to encrypt or decrypt.
+//= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+//= type=exception
+//# The wrapping key MUST contain 128, 192, or 256 bits of key material.
+//= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+//= type=exception
+//# If the wrapping key has any other length, the AesKeyring MUST throw an exception.
+
+// The AES Keyring in S3EC Java does not validate additional decryption keys.
+// An invalid key fails when it is first used to decrypt an object whose Materials Description matches its entry.
+//= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
+//= type=exception
+//# Each additional decryption key MUST satisfy the wrapping-key requirements defined in [Initialization](#initialization).
