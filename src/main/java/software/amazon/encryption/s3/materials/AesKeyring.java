@@ -145,6 +145,12 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             System.arraycopy(encryptedDataKey, 0, iv, 0, iv.length);
             System.arraycopy(encryptedDataKey, iv.length, ciphertext, 0, ciphertext.length);
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
+            //# If additional decryption key material is configured and the Materials Description in the decryption materials exactly matches an entry, OnDecrypt MUST select the AES key associated with that entry.
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
+            //# If no entry matches, or no additional decryption key material is configured, OnDecrypt MUST select the primary wrapping key.
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
+            //# Two Materials Descriptions MUST be considered a match if and only if they contain exactly the same keys and values, regardless of entry order.
             // Find the appropriate key material to use for decryption
             SecretKey keyToUse = findKeyMaterialForDecryption(materials, _wrappingKey);
 

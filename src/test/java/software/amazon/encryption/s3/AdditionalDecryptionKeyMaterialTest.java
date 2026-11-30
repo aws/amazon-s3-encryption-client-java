@@ -265,6 +265,9 @@ public class AdditionalDecryptionKeyMaterialTest {
      * Test AES keyring with multiple entries in the additionalDecryptionKeyMaterial map.
      * This tests the behavior when multiple additional key materials are provided.
      */
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
+    //= type=test
+    //# If additional decryption key material is configured and the Materials Description in the decryption materials exactly matches an entry, OnDecrypt MUST select the AES key associated with that entry.
     @RetryingTest(3)
     public void testAesKeyringWithMultipleAdditionalKeyMaterials() {
         final String objectKey = appendTestSuffix("aes-multiple-additional-key-materials");
@@ -348,6 +351,9 @@ public class AdditionalDecryptionKeyMaterialTest {
      * Test AES keyring with additionalDecryptionKeyMaterial that doesn't match.
      * This tests the behavior when no matching key material is found and it should fall back to the default key.
      */
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
+    //= type=test
+    //# If no entry matches, or no additional decryption key material is configured, OnDecrypt MUST select the primary wrapping key.
     @RetryingTest(3)
     public void testAesKeyringWithNonMatchingAdditionalKeyMaterial() {
         final String objectKey = appendTestSuffix("aes-non-matching-additional-key-material");
