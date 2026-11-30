@@ -231,6 +231,9 @@ public class S3EncryptionClientBuilderValidationTest {
         wrappedAsyncEncryptionClient.close();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //= type=test
+    //# If the implementing language provides an AES-specific key type or algorithm identifier, the AesKeyring MUST reject a wrapping key that does not use that type or identifier.
     @RetryingTest(3)
     public void testBuilderWithInvalidAesKey() throws NoSuchAlgorithmException {
         // Test with DES key instead of AES

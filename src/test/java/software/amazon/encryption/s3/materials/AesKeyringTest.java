@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class AesKeyringTest {
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //= type=test
+    //# If the caller provides a null wrapping key, the AesKeyring MUST throw an exception.
     @RetryingTest(3)
     public void testAesKeyringWithNullWrappingKeyFails() {
         assertThrows(S3EncryptionClientException.class, () -> AesKeyring.builder().wrappingKey(null));

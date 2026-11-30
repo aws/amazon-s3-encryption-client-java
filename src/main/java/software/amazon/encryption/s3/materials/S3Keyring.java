@@ -174,6 +174,8 @@ abstract public class S3Keyring implements Keyring {
     abstract protected Map<String, DecryptDataKeyStrategy> decryptDataKeyStrategies();
 
     abstract public static class Builder<KeyringT extends S3Keyring, BuilderT extends Builder<KeyringT, BuilderT>> {
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+        //# If the caller does not provide the option to enable legacy wrapping algorithms, legacy wrapping algorithms MUST be disabled.
         private boolean _enableLegacyWrappingAlgorithms = false;
         private SecureRandom _secureRandom = new SecureRandom();
         private DataKeyGenerator _dataKeyGenerator = new DefaultDataKeyGenerator();
@@ -182,6 +184,8 @@ abstract public class S3Keyring implements Keyring {
 
         protected abstract BuilderT builder();
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+        //# On initialization, the caller MAY provide the option to enable legacy wrapping algorithms.
         public BuilderT enableLegacyWrappingAlgorithms(boolean shouldEnableLegacyWrappingAlgorithms) {
             this._enableLegacyWrappingAlgorithms = shouldEnableLegacyWrappingAlgorithms;
             return builder();

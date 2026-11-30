@@ -194,6 +194,12 @@ public class AdditionalDecryptionKeyMaterialTest {
      * Test AES keyring with a singleton additionalDecryptionKeyMaterial map.
      * This tests the behavior when a single additional key material is provided.
      */
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //= type=test
+    //# On initialization, the caller MAY provide a Materials Description, a map of string keys to string values which describes the wrapping key.
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //= type=test
+    //# The AesKeyring MAY support additional decryption key material, represented as a map from Materials Description to AES wrapping key.
     @RetryingTest(3)
     public void testAesKeyringWithSingletonAdditionalKeyMaterial() {
         final String objectKey = appendTestSuffix("aes-singleton-additional-key-material");

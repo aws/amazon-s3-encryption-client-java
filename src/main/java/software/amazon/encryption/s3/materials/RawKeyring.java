@@ -129,6 +129,8 @@ public abstract class RawKeyring<T> extends S3Keyring {
          * @param materialsDescription the materials description to associate with this keyring.
          * @return a reference to this object so that method calls can be chained together.
          */
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+        //# On initialization, the caller MAY provide a Materials Description, a map of string keys to string values which describes the wrapping key.
         public BuilderT materialsDescription(
                 MaterialsDescription materialsDescription
         ) {
@@ -143,6 +145,8 @@ public abstract class RawKeyring<T> extends S3Keyring {
          *                                        where the key is the materials description and the value is the key material
          * @return a reference to this object so that method calls can be chained together.
          */
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+        //# The AesKeyring MAY support additional decryption key material, represented as a map from Materials Description to AES wrapping key.
         public BuilderT additionalDecryptionKeyMaterial(
                 Map<MaterialsDescription, RawKeyMaterial<T>> additionalDecryptionKeyMaterial
         ) {
