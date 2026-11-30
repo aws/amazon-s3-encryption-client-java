@@ -230,6 +230,9 @@ public class S3EncryptionClientReEncryptInstructionFileWithAdditionalDecryptionM
             );
             fail("Original client should not be able to decrypt the re-encrypted object");
         } catch (S3EncryptionClientException e) {
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //= type=test
+            //# OnDecrypt MUST verify the AES-GCM authentication tag before setting the plaintext data key.
             // Expected exception
             assertTrue(e.getMessage().contains("Unable to AES/GCM unwrap"));
         }

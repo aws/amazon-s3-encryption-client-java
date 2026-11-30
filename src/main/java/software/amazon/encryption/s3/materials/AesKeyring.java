@@ -142,16 +142,28 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             byte[] iv = new byte[IV_LENGTH_BYTES];
             byte[] ciphertext = new byte[encryptedDataKey.length - iv.length];
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //# - The IV MUST be the first 12 bytes of the encrypted data key ciphertext.
             System.arraycopy(encryptedDataKey, 0, iv, 0, iv.length);
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //# - The ciphertext and authentication tag MUST be the remaining bytes of the encrypted data key ciphertext.
             System.arraycopy(encryptedDataKey, iv.length, ciphertext, 0, ciphertext.length);
 
             // Find the appropriate key material to use for decryption
             SecretKey keyToUse = findKeyMaterialForDecryption(materials, _wrappingKey);
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //# - The authentication tag length MUST be 128 bits.
             GCMParameterSpec gcmParameterSpec = new GCMParameterSpec(TAG_LENGTH_BITS, iv);
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //# When AES/GCM is selected, OnDecrypt MUST decrypt the [encrypted data key ciphertext](../structures.md#ciphertext) using AES-GCM.
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //# - The cipher key MUST be the selected decryption key.
             cipher.init(Cipher.DECRYPT_MODE, keyToUse, gcmParameterSpec);
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //# - The AAD MUST be the UTF-8 encoding of the content-cipher identifier defined by the algorithm suite in the [decryption materials](../structures.md#decryption-materials).
             byte[] aADBytes;
             // For V3 committed algorithms (both GCM 115 and CTR 116), use GCM's suite ID string (115/0x0073)
             if (materials.algorithmSuite().id() == AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.id() ||
@@ -160,6 +172,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             } else {
                 aADBytes = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
             }
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes-gcm
+            //# OnDecrypt MUST verify the AES-GCM authentication tag before setting the plaintext data key.
             cipher.updateAAD(aADBytes);
             return cipher.doFinal(ciphertext);
         }
