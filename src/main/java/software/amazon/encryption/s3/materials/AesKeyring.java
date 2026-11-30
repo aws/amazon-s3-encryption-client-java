@@ -26,6 +26,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
 
     private final SecretKey _wrappingKey;
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+    //# The AesKeyring MUST NOT encrypt with AES.
     private final DecryptDataKeyStrategy _aesStrategy = new DecryptDataKeyStrategy() {
 
         private static final String KEY_PROVIDER_INFO = "AES";
@@ -41,6 +43,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             return KEY_PROVIDER_INFO;
         }
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+        //# The AesKeyring MUST support decryption using AES.
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
             // Find the appropriate key material to use for decryption
@@ -53,6 +57,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         }
     };
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+    //# The AesKeyring MUST NOT encrypt with AESWrap.
     private final DecryptDataKeyStrategy _aesWrapStrategy = new DecryptDataKeyStrategy() {
 
         private static final String KEY_PROVIDER_INFO = "AESWrap";
@@ -68,6 +74,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             return KEY_PROVIDER_INFO;
         }
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+        //# The AesKeyring MUST support decryption using AESWrap.
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
             // Find the appropriate key material to use for decryption
@@ -137,6 +145,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             return encodedBytes;
         }
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+        //# The AesKeyring MUST support decryption using AES/GCM.
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
             byte[] iv = new byte[IV_LENGTH_BYTES];
@@ -186,6 +196,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         return _aesGcmStrategy;
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#supported-wrapping-algorithms
+    //# The AesKeyring MUST encrypt with AES/GCM.
     @Override
     protected EncryptDataKeyStrategy encryptDataKeyStrategy() {
         return _aesGcmStrategy;
