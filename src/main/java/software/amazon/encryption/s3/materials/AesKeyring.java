@@ -16,6 +16,8 @@ import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
 
+//= specification/s3-encryption/materials/s3-aes-keyring.md#interface
+//# The AesKeyring MUST implement the [Keyring interface](keyrings.md#interface) and include the behavior described in the [S3 Keyring](s3-keyring.md).
 /**
  * This keyring can wrap keys with the active keywrap algorithm and
  * unwrap with the active and legacy algorithms for AES keys.
@@ -196,6 +198,14 @@ public class AesKeyring extends RawKeyring<SecretKey> {
         return decryptDataKeyStrategies;
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# On initialization, the caller MAY provide a Materials Description, a map of string keys to string values which describes the wrapping key.
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# The AesKeyring MAY support additional decryption key material, represented as a map from Materials Description to AES wrapping key.
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# On initialization, the caller MAY provide the option to enable legacy wrapping algorithms.
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+    //# If the caller does not provide the option to enable legacy wrapping algorithms, legacy wrapping algorithms MUST be disabled.
     public static class Builder extends RawKeyring.Builder<AesKeyring, Builder, SecretKey> {
         private SecretKey _wrappingKey;
 
@@ -208,10 +218,16 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             return this;
         }
 
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+        //# On initialization, the caller MUST provide an AES wrapping key.
         public Builder wrappingKey(final SecretKey wrappingKey) {
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+            //# If the caller provides a null wrapping key, the AesKeyring MUST throw an exception.
             if (wrappingKey == null) {
                 throw new S3EncryptionClientException("Wrapping key cannot be null!");
             }
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+            //# If the implementing language provides an AES-specific key type or algorithm identifier, the AesKeyring MUST reject a wrapping key that does not use that type or identifier.
             if (!wrappingKey.getAlgorithm().equals(KEY_ALGORITHM)) {
                 throw new S3EncryptionClientException("Invalid algorithm: " + wrappingKey.getAlgorithm() + ", expecting " + KEY_ALGORITHM);
             }
