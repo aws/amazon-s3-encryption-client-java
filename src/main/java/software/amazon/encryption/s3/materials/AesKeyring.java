@@ -46,6 +46,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             // Find the appropriate key material to use for decryption
             SecretKey keyToUse = findKeyMaterialForDecryption(materials, _wrappingKey);
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aes
+            //# When AES is selected, OnDecrypt MUST decrypt the [encrypted data key ciphertext](../structures.md#ciphertext) using AES in ECB mode with the selected decryption key and remove PKCS #7 padding with a 16-byte block size.
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
             cipher.init(Cipher.DECRYPT_MODE, keyToUse);
 
@@ -73,6 +75,8 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             // Find the appropriate key material to use for decryption
             SecretKey keyToUse = findKeyMaterialForDecryption(materials, _wrappingKey);
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#aeswrap
+            //# When AESWrap is selected, OnDecrypt MUST unwrap the [encrypted data key ciphertext](../structures.md#ciphertext) using the AES Key Wrap algorithm defined in [RFC 3394](https://www.rfc-editor.org/rfc/rfc3394) with the selected decryption key.
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
             cipher.init(Cipher.UNWRAP_MODE, keyToUse);
 
