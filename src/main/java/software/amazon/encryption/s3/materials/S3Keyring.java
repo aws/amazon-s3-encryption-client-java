@@ -62,6 +62,8 @@ abstract public class S3Keyring implements Keyring {
                 .build();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+    //# The AesKeyring MUST implement the OnEncrypt operation.
     @Override
     public EncryptionMaterials onEncrypt(EncryptionMaterials materials) {
         EncryptDataKeyStrategy encryptStrategy = encryptDataKeyStrategy();
@@ -72,6 +74,8 @@ abstract public class S3Keyring implements Keyring {
         //= specification/s3-encryption/materials/s3-keyring.md#onencrypt
         //= type=implication
         //# If the Plaintext Data Key in the input EncryptionMaterials is null, the S3 Keyring MUST call the GenerateDataKey method using the materials.
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+        //# If the input encryption materials do not contain a plaintext data key, OnEncrypt MUST generate one using a cryptographically secure random number generator.
         if (materials.plaintextDataKey() == null) {
             materials = generateDataKeyStrategy().generateDataKey(materials);
         }
@@ -88,7 +92,11 @@ abstract public class S3Keyring implements Keyring {
             //= type=implication
             //# If the materials returned from GenerateDataKey do not contain an EncryptedDataKey, the S3 Keyring MUST call the EncryptDataKey method using the materials.
             byte[] encryptedDataKeyCiphertext = encryptStrategy.encryptDataKey(_secureRandom, materials);
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+            //# If AES-GCM encryption succeeds, OnEncrypt MUST add an [encrypted data key](../structures.md#encrypted-data-key) to the output encryption materials.
             EncryptedDataKey encryptedDataKey = EncryptedDataKey.builder()
+                    //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+                    //# - The Key Provider ID MUST be "S3Keyring".
                     .keyProviderId(S3Keyring.KEY_PROVIDER_ID)
                     .keyProviderInfo(encryptStrategy.keyProviderInfo())
                     .encryptedDataKey(encryptedDataKeyCiphertext)
@@ -97,10 +105,14 @@ abstract public class S3Keyring implements Keyring {
             List<EncryptedDataKey> encryptedDataKeys = new ArrayList<>(materials.encryptedDataKeys());
             encryptedDataKeys.add(encryptedDataKey);
 
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+            //# OnEncrypt MUST return the output EncryptionMaterials containing the plaintext data key and encrypted data key.
             return materials.toBuilder()
                     .encryptedDataKeys(encryptedDataKeys)
                     .build();
         } catch (Exception e) {
+            //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+            //# If AES-GCM encryption does not succeed, OnEncrypt MUST throw an exception.
             throw new S3EncryptionClientException("Unable to " + encryptStrategy.keyProviderInfo() + " wrap", e);
         }
     }

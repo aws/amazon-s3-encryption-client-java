@@ -46,6 +46,9 @@ public class S3EncryptionClientMatDescTest {
         RSA_KEY_PAIR = keyPairGen.generateKeyPair();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+    //= type=test
+    //# If a non-empty Materials Description was provided on initialization, OnEncrypt MUST set it on the [encryption materials](../structures.md#encryption-materials).
     @RetryingTest(3)
     public void testAesMaterialsDescriptionInObjectMetadata() {
         AesKeyring aesKeyring = AesKeyring
@@ -261,6 +264,9 @@ public class S3EncryptionClientMatDescTest {
         deleteObject(BUCKET, objectKey, client);
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+    //= type=test
+    //# If throwing an exception would be a breaking change for an existing implementation, OnEncrypt MUST NOT throw solely because the encryption context is non-empty.
     @RetryingTest(3)
     public void testAesKeyringMatDescOverridesPutObjectEncryptionContext() {
         AesKeyring aesKeyring = AesKeyring
