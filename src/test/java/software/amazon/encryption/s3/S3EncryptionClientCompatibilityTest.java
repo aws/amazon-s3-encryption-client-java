@@ -460,6 +460,9 @@ public class S3EncryptionClientCompatibilityTest {
         s3Client.close();
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#onencrypt
+    //= type=test
+    //# OnEncrypt MUST encrypt the plaintext data key using AES-GCM.
     @RetryingTest(3)
     public void AesGcmV3toV2() {
         final String objectKey = appendTestSuffix("aes-gcm-v3-to-v2");
