@@ -5,6 +5,7 @@ package software.amazon.encryption.s3.internal;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import software.amazon.encryption.s3.algorithms.AlgorithmSuite;
 import software.amazon.encryption.s3.materials.EncryptedDataKey;
+import software.amazon.encryption.s3.materials.MaterialsDescription;
 
 import java.util.Collections;
 import java.util.Map;
@@ -15,24 +16,38 @@ public class ContentMetadata {
 
     private final EncryptedDataKey _encryptedDataKey;
     private final String _encryptedDataKeyAlgorithm;
-    private final Map<String, String> _encryptedDataKeyContext;
+
+    /**
+     * This field stores the encryption context.
+     */
+    private final Map<String, String> _encryptionContext;
+
+    /**
+     * This field stores the materials description used for RSA and AES keyrings.
+     */
+    private final MaterialsDescription _materialsDescription;
 
     private final byte[] _contentIv;
+    private final byte[] _contentMessageId;
     private final String _contentCipher;
     private final String _contentCipherTagLength;
     private final String _contentRange;
+    private final byte[] _keyCommitment;
 
     private ContentMetadata(Builder builder) {
         _algorithmSuite = builder._algorithmSuite;
 
         _encryptedDataKey = builder._encryptedDataKey;
         _encryptedDataKeyAlgorithm = builder._encryptedDataKeyAlgorithm;
-        _encryptedDataKeyContext = builder._encryptedDataKeyContext;
+        _encryptionContext = builder._encryptionContext;
+        _materialsDescription = builder._materialsDescription;
 
         _contentIv = builder._contentIv;
+        _contentMessageId = builder._contentMessageId;
         _contentCipher = builder._contentCipher;
         _contentCipherTagLength = builder._contentCipherTagLength;
         _contentRange = builder._contentRange;
+        _keyCommitment = builder._keyCommitment;
     }
 
     public static Builder builder() {
@@ -51,14 +66,24 @@ public class ContentMetadata {
         return _encryptedDataKeyAlgorithm;
     }
 
+
     /**
      * Note that the underlying implementation uses a Collections.unmodifiableMap which is
      * immutable.
      */
     @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "False positive; underlying"
-        + " implementation is immutable")
-    public Map<String, String> encryptedDataKeyContext() {
-        return _encryptedDataKeyContext;
+            + " implementation is immutable")
+    public Map<String, String> encryptionContext() {
+        return _encryptionContext;
+    }
+
+    /**
+     * Returns the materials description used for RSA and AES keyrings.
+     *
+     * @return the materials description
+     */
+    public MaterialsDescription materialsDescription() {
+        return _materialsDescription;
     }
 
     public byte[] contentIv() {
@@ -66,6 +91,13 @@ public class ContentMetadata {
             return null;
         }
         return _contentIv.clone();
+    }
+
+    public byte[] contentMessageId() {
+        if (_contentMessageId == null) {
+            return null;
+        }
+        return _contentMessageId.clone();
     }
 
     public String contentCipher() {
@@ -80,17 +112,24 @@ public class ContentMetadata {
         return _contentRange;
     }
 
+    public byte[] keyCommitment() {
+        return _keyCommitment != null ? _keyCommitment.clone() : null;
+    }
+
     public static class Builder {
         private AlgorithmSuite _algorithmSuite;
 
         private EncryptedDataKey _encryptedDataKey;
         private String _encryptedDataKeyAlgorithm;
-        private Map<String, String> _encryptedDataKeyContext;
+        private Map<String, String> _encryptionContext;
+        private MaterialsDescription _materialsDescription = MaterialsDescription.builder().build();
 
         private byte[] _contentIv;
+        private byte[] _contentMessageId;
         private String _contentCipher;
         private String _contentCipherTagLength;
         public String _contentRange;
+        private byte[] _keyCommitment;
 
         private Builder() {
 
@@ -111,8 +150,15 @@ public class ContentMetadata {
             return this;
         }
 
-        public Builder encryptedDataKeyContext(Map<String, String> encryptedDataKeyContext) {
-            _encryptedDataKeyContext = Collections.unmodifiableMap(encryptedDataKeyContext);
+        public Builder encryptionContext(Map<String, String> encryptionContext) {
+            _encryptionContext = Collections.unmodifiableMap(encryptionContext);
+            return this;
+        }
+
+        public Builder materialsDescription(MaterialsDescription materialsDescription) {
+            _materialsDescription = materialsDescription == null
+                    ? MaterialsDescription.builder().build()
+                    : materialsDescription;
             return this;
         }
 
@@ -121,8 +167,18 @@ public class ContentMetadata {
             return this;
         }
 
+        public Builder contentMessageId(byte[] contentMessageId) {
+            _contentMessageId = contentMessageId.clone();
+            return this;
+        }
+
         public Builder contentRange(String contentRange) {
             _contentRange = contentRange;
+            return this;
+        }
+
+        public Builder keyCommitment(byte[] keyCommitment) {
+            _keyCommitment = keyCommitment;
             return this;
         }
 

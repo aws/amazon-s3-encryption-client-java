@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package software.amazon.encryption.s3.materials;
 
-import software.amazon.encryption.s3.algorithms.AlgorithmSuite;
-
 import java.security.Provider;
 
+/**
+ * Default implementation of {@link CryptographicMaterialsManager} that uses a Keyring to obtain cryptographic materials.
+ * This CMM calls the keyring's onEncrypt and onDecrypt operations to prepare the cryptographic materials for each request.
+ */
 public class DefaultCryptoMaterialsManager implements CryptographicMaterialsManager {
     private final Keyring _keyring;
     private final Provider _cryptoProvider;
@@ -22,7 +24,7 @@ public class DefaultCryptoMaterialsManager implements CryptographicMaterialsMana
     public EncryptionMaterials getEncryptionMaterials(EncryptionMaterialsRequest request) {
         EncryptionMaterials materials = EncryptionMaterials.builder()
                 .s3Request(request.s3Request())
-                .algorithmSuite(AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF)
+                .algorithmSuite(request.encryptionAlgorithm())
                 .encryptionContext(request.encryptionContext())
                 .cryptoProvider(_cryptoProvider)
                 .plaintextLength(request.plaintextLength())
@@ -36,9 +38,11 @@ public class DefaultCryptoMaterialsManager implements CryptographicMaterialsMana
                 .s3Request(request.s3Request())
                 .algorithmSuite(request.algorithmSuite())
                 .encryptionContext(request.encryptionContext())
+                .materialsDescription(request.materialsDescription())
                 .ciphertextLength(request.ciphertextLength())
                 .cryptoProvider(_cryptoProvider)
                 .contentRange(request.contentRange())
+                .keyCommitment(request.keyCommitment())
                 .build();
 
         return _keyring.onDecrypt(materials, request.encryptedDataKeys());
@@ -48,7 +52,8 @@ public class DefaultCryptoMaterialsManager implements CryptographicMaterialsMana
         private Keyring _keyring;
         private Provider _cryptoProvider;
 
-        private Builder() {}
+        private Builder() {
+        }
 
         public Builder keyring(Keyring keyring) {
             this._keyring = keyring;

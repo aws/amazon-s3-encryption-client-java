@@ -16,16 +16,20 @@ public class DecryptMaterialsRequest {
     private final AlgorithmSuite _algorithmSuite;
     private final List<EncryptedDataKey> _encryptedDataKeys;
     private final Map<String, String> _encryptionContext;
+    private final MaterialsDescription _materialsDescription;
     private final long _ciphertextLength;
     private final String _contentRange;
+    private final byte[] _keyCommitment;
 
     private DecryptMaterialsRequest(Builder builder) {
         this._s3Request = builder._s3Request;
         this._algorithmSuite = builder._algorithmSuite;
         this._encryptedDataKeys = builder._encryptedDataKeys;
         this._encryptionContext = builder._encryptionContext;
+        this._materialsDescription = builder._materialsDescription;
         this._ciphertextLength = builder._ciphertextLength;
         this._contentRange = builder._contentRange;
+        this._keyCommitment = builder._keyCommitment;
     }
 
     static public Builder builder() {
@@ -45,7 +49,7 @@ public class DecryptMaterialsRequest {
      * immutable.
      */
     @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "False positive; underlying"
-        + " implementation is immutable")
+            + " implementation is immutable")
     public List<EncryptedDataKey> encryptedDataKeys() {
         return _encryptedDataKeys;
     }
@@ -55,9 +59,18 @@ public class DecryptMaterialsRequest {
      * immutable.
      */
     @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "False positive; underlying"
-        + " implementation is immutable")
+            + " implementation is immutable")
     public Map<String, String> encryptionContext() {
         return _encryptionContext;
+    }
+
+    /**
+     * Returns the materials description used for RSA and AES keyrings.
+     *
+     * @return the materials description
+     */
+    public MaterialsDescription materialsDescription() {
+        return _materialsDescription;
     }
 
     public long ciphertextLength() {
@@ -68,14 +81,20 @@ public class DecryptMaterialsRequest {
         return _contentRange;
     }
 
+    public byte[] keyCommitment() {
+        return _keyCommitment;
+    }
+
     static public class Builder {
 
         public GetObjectRequest _s3Request = null;
         private AlgorithmSuite _algorithmSuite = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF;
         private Map<String, String> _encryptionContext = Collections.emptyMap();
+        private MaterialsDescription _materialsDescription = MaterialsDescription.builder().build();
         private List<EncryptedDataKey> _encryptedDataKeys = Collections.emptyList();
         private long _ciphertextLength = -1;
         private String _contentRange = null;
+        private byte[] _keyCommitment = null;
 
         private Builder() {
         }
@@ -97,6 +116,13 @@ public class DecryptMaterialsRequest {
             return this;
         }
 
+        public Builder materialsDescription(MaterialsDescription materialsDescription) {
+            _materialsDescription = materialsDescription == null
+                    ? MaterialsDescription.builder().build()
+                    : materialsDescription;
+            return this;
+        }
+
         public Builder encryptedDataKeys(List<EncryptedDataKey> encryptedDataKeys) {
             _encryptedDataKeys = encryptedDataKeys == null
                     ? Collections.emptyList()
@@ -111,6 +137,11 @@ public class DecryptMaterialsRequest {
 
         public Builder contentRange(String range) {
             _contentRange = range;
+            return this;
+        }
+
+        public Builder keyCommitment(byte[] keyCommitment) {
+            _keyCommitment = keyCommitment;
             return this;
         }
 

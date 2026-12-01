@@ -20,7 +20,7 @@ import java.util.Map;
  * This keyring can wrap keys with the active keywrap algorithm and
  * unwrap with the active and legacy algorithms for AES keys.
  */
-public class AesKeyring extends S3Keyring {
+public class AesKeyring extends RawKeyring<SecretKey> {
 
     private static final String KEY_ALGORITHM = "AES";
 
@@ -43,8 +43,11 @@ public class AesKeyring extends S3Keyring {
 
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
+            // Find the appropriate key material to use for decryption
+            SecretKey keyToUse = findKeyMaterialForDecryption(materials, _wrappingKey);
+
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
-            cipher.init(Cipher.DECRYPT_MODE, _wrappingKey);
+            cipher.init(Cipher.DECRYPT_MODE, keyToUse);
 
             return cipher.doFinal(encryptedDataKey);
         }
@@ -67,8 +70,11 @@ public class AesKeyring extends S3Keyring {
 
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
+            // Find the appropriate key material to use for decryption
+            SecretKey keyToUse = findKeyMaterialForDecryption(materials, _wrappingKey);
+
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
-            cipher.init(Cipher.UNWRAP_MODE, _wrappingKey);
+            cipher.init(Cipher.UNWRAP_MODE, keyToUse);
 
             Key plaintextKey = cipher.unwrap(encryptedDataKey, CIPHER_ALGORITHM, Cipher.SECRET_KEY);
             return plaintextKey.getEncoded();
@@ -89,6 +95,11 @@ public class AesKeyring extends S3Keyring {
         }
 
         @Override
+        public EncryptionMaterials modifyMaterials(EncryptionMaterials materials) {
+            return modifyMaterialsForRawKeyring(materials);
+        }
+
+        @Override
         public String keyProviderInfo() {
             return KEY_PROVIDER_INFO;
         }
@@ -99,15 +110,8 @@ public class AesKeyring extends S3Keyring {
         }
 
         @Override
-        public EncryptionMaterials modifyMaterials(EncryptionMaterials materials) {
-            warnIfEncryptionContextIsPresent(materials);
-
-            return materials;
-        }
-
-        @Override
         public byte[] encryptDataKey(SecureRandom secureRandom,
-                EncryptionMaterials materials)
+                                     EncryptionMaterials materials)
                 throws GeneralSecurityException {
             byte[] iv = new byte[IV_LENGTH_BYTES];
             secureRandom.nextBytes(iv);
@@ -116,7 +120,12 @@ public class AesKeyring extends S3Keyring {
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
             cipher.init(Cipher.ENCRYPT_MODE, _wrappingKey, gcmParameterSpec, secureRandom);
 
-            final byte[] aADBytes = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
+            byte[] aADBytes;
+            if (materials.algorithmSuite().id() == AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.id()) {
+                aADBytes = AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.idAsString().getBytes(StandardCharsets.UTF_8);
+            } else {
+                aADBytes = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
+            }
             cipher.updateAAD(aADBytes);
             byte[] ciphertext = cipher.doFinal(materials.plaintextDataKey());
 
@@ -136,11 +145,21 @@ public class AesKeyring extends S3Keyring {
             System.arraycopy(encryptedDataKey, 0, iv, 0, iv.length);
             System.arraycopy(encryptedDataKey, iv.length, ciphertext, 0, ciphertext.length);
 
+            // Find the appropriate key material to use for decryption
+            SecretKey keyToUse = findKeyMaterialForDecryption(materials, _wrappingKey);
+
             GCMParameterSpec gcmParameterSpec = new GCMParameterSpec(TAG_LENGTH_BITS, iv);
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
-            cipher.init(Cipher.DECRYPT_MODE, _wrappingKey, gcmParameterSpec);
+            cipher.init(Cipher.DECRYPT_MODE, keyToUse, gcmParameterSpec);
 
-            final byte[] aADBytes = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
+            byte[] aADBytes;
+            // For V3 committed algorithms (both GCM 115 and CTR 116), use GCM's suite ID string (115/0x0073)
+            if (materials.algorithmSuite().id() == AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.id() ||
+                    materials.algorithmSuite().id() == AlgorithmSuite.ALG_AES_256_CTR_HKDF_SHA512_COMMIT_KEY.id()) {
+                aADBytes = AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.idAsString().getBytes(StandardCharsets.UTF_8);
+            } else {
+                aADBytes = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
+            }
             cipher.updateAAD(aADBytes);
             return cipher.doFinal(ciphertext);
         }
@@ -177,7 +196,7 @@ public class AesKeyring extends S3Keyring {
         return decryptDataKeyStrategies;
     }
 
-    public static class Builder extends S3Keyring.Builder<AesKeyring, Builder> {
+    public static class Builder extends RawKeyring.Builder<AesKeyring, Builder, SecretKey> {
         private SecretKey _wrappingKey;
 
         private Builder() {

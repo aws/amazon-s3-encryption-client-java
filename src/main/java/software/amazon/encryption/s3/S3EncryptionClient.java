@@ -2,6 +2,34 @@
 // SPDX-License-Identifier: Apache-2.0
 package software.amazon.encryption.s3;
 
+import static software.amazon.encryption.s3.S3EncryptionClientUtilities.DEFAULT_BUFFER_SIZE_BYTES;
+import static software.amazon.encryption.s3.S3EncryptionClientUtilities.DEFAULT_INSTRUCTION_FILE_SUFFIX;
+import static software.amazon.encryption.s3.S3EncryptionClientUtilities.MAX_ALLOWED_BUFFER_SIZE_BYTES;
+import static software.amazon.encryption.s3.S3EncryptionClientUtilities.MIN_ALLOWED_BUFFER_SIZE_BYTES;
+import static software.amazon.encryption.s3.S3EncryptionClientUtilities.instructionFileKeysToDelete;
+
+import java.io.IOException;
+import java.net.URI;
+import java.security.KeyPair;
+import java.security.Provider;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
+
+import javax.crypto.SecretKey;
+
+import org.apache.commons.logging.LogFactory;
+
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.awscore.AwsRequestOverrideConfiguration;
@@ -46,55 +74,57 @@ import software.amazon.awssdk.services.s3.model.S3Request;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartResponse;
 import software.amazon.encryption.s3.algorithms.AlgorithmSuite;
+import software.amazon.encryption.s3.internal.ApiNameVersion;
+import software.amazon.encryption.s3.internal.ContentMetadata;
+import software.amazon.encryption.s3.internal.ContentMetadataDecodingStrategy;
+import software.amazon.encryption.s3.internal.ContentMetadataEncodingStrategy;
+import software.amazon.encryption.s3.internal.ConvertSDKRequests;
 import software.amazon.encryption.s3.internal.GetEncryptedObjectPipeline;
 import software.amazon.encryption.s3.internal.InstructionFileConfig;
 import software.amazon.encryption.s3.internal.MultiFileOutputStream;
 import software.amazon.encryption.s3.internal.MultipartUploadObjectPipeline;
 import software.amazon.encryption.s3.internal.PutEncryptedObjectPipeline;
+import software.amazon.encryption.s3.internal.ReEncryptInstructionFileRequest;
+import software.amazon.encryption.s3.internal.ReEncryptInstructionFileResponse;
 import software.amazon.encryption.s3.internal.UploadObjectObserver;
 import software.amazon.encryption.s3.materials.AesKeyring;
 import software.amazon.encryption.s3.materials.CryptographicMaterialsManager;
+import software.amazon.encryption.s3.materials.DecryptMaterialsRequest;
+import software.amazon.encryption.s3.materials.DecryptionMaterials;
 import software.amazon.encryption.s3.materials.DefaultCryptoMaterialsManager;
+import software.amazon.encryption.s3.materials.EncryptedDataKey;
+import software.amazon.encryption.s3.materials.EncryptionMaterials;
 import software.amazon.encryption.s3.materials.Keyring;
 import software.amazon.encryption.s3.materials.KmsKeyring;
 import software.amazon.encryption.s3.materials.MultipartConfiguration;
 import software.amazon.encryption.s3.materials.PartialRsaKeyPair;
+import software.amazon.encryption.s3.materials.RawKeyring;
 import software.amazon.encryption.s3.materials.RsaKeyring;
+import software.amazon.encryption.s3.materials.S3Keyring;
+import software.amazon.encryption.s3.materials.MaterialsDescription;
 
-import javax.crypto.SecretKey;
-import java.io.IOException;
-import java.net.URI;
-import java.security.KeyPair;
-import java.security.Provider;
-import java.security.SecureRandom;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.function.Consumer;
 
-import static software.amazon.encryption.s3.S3EncryptionClientUtilities.DEFAULT_BUFFER_SIZE_BYTES;
-import static software.amazon.encryption.s3.S3EncryptionClientUtilities.INSTRUCTION_FILE_SUFFIX;
-import static software.amazon.encryption.s3.S3EncryptionClientUtilities.MAX_ALLOWED_BUFFER_SIZE_BYTES;
-import static software.amazon.encryption.s3.S3EncryptionClientUtilities.MIN_ALLOWED_BUFFER_SIZE_BYTES;
-import static software.amazon.encryption.s3.S3EncryptionClientUtilities.instructionFileKeysToDelete;
-import static software.amazon.encryption.s3.internal.ApiNameVersion.API_NAME_INTERCEPTOR;
-
+//= specification/s3-encryption/client.md#aws-sdk-compatibility
+//# The S3EC MUST adhere to the same interface for API operations as the conventional AWS SDK S3 client.
+//= specification/s3-encryption/client.md#aws-sdk-compatibility
+//# The S3EC SHOULD support invoking operations unrelated to client-side encryption e.g. CopyObject as the conventional AWS SDK S3 client would.
 /**
  * This client is a drop-in replacement for the S3 client. It will automatically encrypt objects
  * on putObject and decrypt objects on getObject using the provided encryption key(s).
+ * <p>
+ * This major version uses AES_GCM_HKDF_SHA512_COMMIT_KEY by default and only recent minor versions
+ * of the previous major version can decrypt these objects.
  */
 public class S3EncryptionClient extends DelegatingS3Client {
 
     // Used for request-scoped encryption contexts for supporting keys
     public static final ExecutionAttribute<Map<String, String>> ENCRYPTION_CONTEXT = new ExecutionAttribute<>("EncryptionContext");
     public static final ExecutionAttribute<MultipartConfiguration> CONFIGURATION = new ExecutionAttribute<>("MultipartConfiguration");
+
+    //= specification/s3-encryption/data-format/metadata-strategy.md#instruction-file
+    //# The S3EC SHOULD support providing a custom Instruction File suffix on GetObject requests, regardless of whether or not re-encryption is supported.
+    // Used for specifying custom instruction file suffix on a per-request basis
+    public static final ExecutionAttribute<String> CUSTOM_INSTRUCTION_FILE_SUFFIX = new ExecutionAttribute<>("CustomInstructionFileSuffix");
 
     private final S3Client _wrappedClient;
     private final S3AsyncClient _wrappedAsyncClient;
@@ -106,7 +136,11 @@ public class S3EncryptionClient extends DelegatingS3Client {
     private final MultipartUploadObjectPipeline _multipartPipeline;
     private final long _bufferSize;
     private final InstructionFileConfig _instructionFileConfig;
+    private final AlgorithmSuite _encryptionAlgorithm;
+    private final CommitmentPolicy _commitmentPolicy;
 
+    //= specification/s3-encryption/client.md#aws-sdk-compatibility
+    //# The S3EC MUST provide a different set of configuration options than the conventional S3 client.
     private S3EncryptionClient(Builder builder) {
         super(builder._wrappedClient);
         _wrappedClient = builder._wrappedClient;
@@ -119,12 +153,14 @@ public class S3EncryptionClient extends DelegatingS3Client {
         _multipartPipeline = builder._multipartPipeline;
         _bufferSize = builder._bufferSize;
         _instructionFileConfig = builder._instructionFileConfig;
+        _encryptionAlgorithm = builder._encryptionAlgorithm;
+        _commitmentPolicy = builder._commitmentPolicy;
     }
 
     /**
      * Creates a builder that can be used to configure and create a {@link S3EncryptionClient}.
      */
-    public static Builder builder() {
+    public static Builder builderV4() {
         return new Builder();
     }
 
@@ -143,6 +179,18 @@ public class S3EncryptionClient extends DelegatingS3Client {
     }
 
     /**
+     * Attaches a custom instruction file suffix to a request. Must be used as a parameter to
+     * {@link S3Request#overrideConfiguration()} in the request.
+     * This allows specifying a custom suffix for the instruction file on a per-request basis.
+     * @param customInstructionFileSuffix the custom suffix to use for the instruction file.
+     * @return Consumer for use in overrideConfiguration()
+     */
+    public static Consumer<AwsRequestOverrideConfiguration.Builder> withCustomInstructionFileSuffix(String customInstructionFileSuffix) {
+        return builder ->
+                builder.putExecutionAttribute(S3EncryptionClient.CUSTOM_INSTRUCTION_FILE_SUFFIX, customInstructionFileSuffix);
+    }
+
+    /**
      * Attaches multipart configuration to a request. Must be used as a parameter to
      * {@link S3Request#overrideConfiguration()} in the request.
      * @param multipartConfiguration the {@link MultipartConfiguration} instance to use
@@ -152,7 +200,6 @@ public class S3EncryptionClient extends DelegatingS3Client {
         return builder ->
                 builder.putExecutionAttribute(S3EncryptionClient.CONFIGURATION, multipartConfiguration);
     }
-
 
     /**
      * Attaches encryption context and multipart configuration to a request.
@@ -171,6 +218,146 @@ public class S3EncryptionClient extends DelegatingS3Client {
                         .putExecutionAttribute(S3EncryptionClient.CONFIGURATION, multipartConfiguration);
     }
 
+    //= specification/s3-encryption/client.md#optional-api-operations
+    //# - ReEncryptInstructionFile MAY be implemented by the S3EC.
+    //= specification/s3-encryption/data-format/metadata-strategy.md#instruction-file
+    //# The S3EC MAY support re-encryption/key rotation via Instruction Files.
+    /**
+     * Re-encrypts an instruction file with a new keyring while preserving the original encrypted object in S3.
+     * This enables:
+     * 1. Key rotation by updating instruction file metadata without re-encrypting object content
+     * 2. Sharing encrypted objects with partners by creating new instruction files with a custom suffix using their public keys
+     * <p>
+     * Key rotation scenarios:
+     * - Legacy to V3: Can rotate same wrapping key from legacy wrapping algorithms to fully supported wrapping algorithms
+     * - Within V3 or later (V4+): When rotating the wrapping key, the new keyring must be different from the current keyring
+     * - Enforce Rotation: When enabled, ensures old keyring cannot decrypt data encrypted by new keyring
+     *
+     * @param reEncryptInstructionFileRequest the request containing bucket, object key, new keyring, and optional instruction file suffix
+     * @return ReEncryptInstructionFileResponse containing the bucket, object key, and instruction file suffix used
+     * @throws S3EncryptionClientException if the new keyring has the same materials description as the current one
+     */
+    public ReEncryptInstructionFileResponse reEncryptInstructionFile(ReEncryptInstructionFileRequest reEncryptInstructionFileRequest) {
+        if (!_instructionFileConfig.isInstructionFilePutEnabled()) {
+            throw new S3EncryptionClientException("Instruction file put operations must be enabled to re-encrypt instruction files");
+        }
+
+        //Build request to retrieve the encrypted object and its associated instruction file
+        final GetObjectRequest request = GetObjectRequest.builder()
+                .bucket(reEncryptInstructionFileRequest.bucket())
+                .key(reEncryptInstructionFileRequest.key())
+                .build();
+
+        ResponseInputStream<GetObjectResponse> response = this.getObject(request);
+        ContentMetadataDecodingStrategy decodingStrategy = new ContentMetadataDecodingStrategy(_instructionFileConfig);
+        ContentMetadata contentMetadata = decodingStrategy.decode(request, response.response());
+
+        // Extract cryptographic parameters from the current instruction file that MUST be preserved during re-encryption
+        final AlgorithmSuite algorithmSuite = contentMetadata.algorithmSuite();
+
+        if (algorithmSuite.id() == AlgorithmSuite.ALG_AES_256_CBC_IV16_NO_KDF.id() && _commitmentPolicy.requiresEncrypt()) {
+            // TODO: Better Error Messages
+            throw new S3EncryptionClientException("Given object is encrypted with legacy content encryption algorithm: " + algorithmSuite.cipherName() + ". " +
+                    "To re-encrypt the data key, configure the client with encryptionAlgorithm ALG_AES_256_GCM_IV12_TAG16_NO_KDF and " +
+                    "commitmentPolicy FORBID_ENCRYPT_ALLOW_DECRYPT and enable legacy unauthenticated modes to use legacy content decryption.");
+        }
+
+        // Validate that object's algorithm matches the client's configured encryption algorithm
+        if (algorithmSuite.id() != _encryptionAlgorithm.id()
+                && algorithmSuite.id() != AlgorithmSuite.ALG_AES_256_CBC_IV16_NO_KDF.id()) {
+            if (algorithmSuite.id() == AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.id()) {
+                // V2 format object - non-committing
+                // TODO: Better Error Messages
+                throw new S3EncryptionClientException("Given object is encrypted with non-committing encryption algorithm: " + algorithmSuite.cipherName() + ". " +
+                        "To re-encrypt the data key, configure the client with encryptionAlgorithm ALG_AES_256_GCM_IV12_TAG16_NO_KDF and " +
+                        "commitmentPolicy FORBID_ENCRYPT_ALLOW_DECRYPT.");
+            } if (algorithmSuite.id() == AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.id()) {
+                // V3 format object - committing
+                // TODO: Better Error Messages
+                throw new S3EncryptionClientException("Given object is encrypted with a committing encryption algorithm: " + algorithmSuite.cipherName() + ". " +
+                        "To re-encrypt the data key, configure the client with encryptionAlgorithm ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY and " +
+                        "commitmentPolicy REQUIRE_ENCRYPT_ALLOW_DECRYPT or REQUIRE_ENCRYPT_REQUIRE_DECRYPT.");
+            } else {
+                throw new S3EncryptionClientException("Unsupported algorithm: " + algorithmSuite.name());
+            }
+        }
+
+        final EncryptedDataKey originalEncryptedDataKey = contentMetadata.encryptedDataKey();
+        final MaterialsDescription currentKeyringMaterialsDescription = contentMetadata.materialsDescription();
+        final byte[] contentIv = contentMetadata.contentIv();
+
+        //Decrypt the data key using the current keyring
+        //= specification/s3-encryption/client.md#optional-api-operations
+        //# - ReEncryptInstructionFile MUST decrypt the instruction file's encrypted data key for the given object using the client's CMM.
+        DecryptionMaterials decryptedMaterials = this._cryptoMaterialsManager.decryptMaterials(
+                DecryptMaterialsRequest.builder()
+                        .algorithmSuite(algorithmSuite)
+                        .encryptedDataKeys(Collections.singletonList(originalEncryptedDataKey))
+                        .materialsDescription(contentMetadata.materialsDescription())
+                        .s3Request(request)
+                        .build()
+        );
+
+        final byte[] plaintextDataKey = decryptedMaterials.plaintextDataKey();
+
+        //Prepare encryption materials with the decrypted data key
+        EncryptionMaterials encryptionMaterials = EncryptionMaterials.builder()
+                .algorithmSuite(algorithmSuite)
+                .plaintextDataKey(plaintextDataKey)
+                .s3Request(request)
+                .build();
+
+        //Re-encrypt the data key with the new keyring while preserving other cryptographic parameters
+        //= specification/s3-encryption/client.md#optional-api-operations
+        //# - ReEncryptInstructionFile MUST re-encrypt the plaintext data key with a provided keyring.
+        RawKeyring newKeyring = reEncryptInstructionFileRequest.newKeyring();
+        EncryptionMaterials encryptedMaterials = newKeyring.onEncrypt(encryptionMaterials);
+
+        final MaterialsDescription newMaterialsDescription = encryptedMaterials.materialsDescription();
+        //Validate that the new keyring has different materials description than the old keyring
+        if (newMaterialsDescription.equals(currentKeyringMaterialsDescription)) {
+            throw new S3EncryptionClientException("New keyring must have new materials description!");
+        }
+
+        // If enforceRotation is set to true, ensure that the old keyring cannot decrypt the newly encrypted data key
+        if (reEncryptInstructionFileRequest.enforceRotation()) {
+            enforceRotation(encryptedMaterials, request);
+        }
+
+        //We will keep the original key Commitment
+        encryptedMaterials.setKeyCommitment(contentMetadata.keyCommitment());
+
+        //Create or update instruction file with the re-encrypted metadata while preserving IV
+        ContentMetadataEncodingStrategy encodeStrategy = new ContentMetadataEncodingStrategy(_instructionFileConfig);
+
+        final byte[] contentIV = algorithmSuite.isCommitting() ? contentMetadata.contentMessageId() : contentMetadata.contentIv();
+        encodeStrategy.encodeMetadata(encryptedMaterials, contentIV, PutObjectRequest.builder()
+                .bucket(reEncryptInstructionFileRequest.bucket())
+                .key(reEncryptInstructionFileRequest.key())
+                .build(), reEncryptInstructionFileRequest.instructionFileSuffix());
+
+        return new ReEncryptInstructionFileResponse(reEncryptInstructionFileRequest.bucket(),
+                reEncryptInstructionFileRequest.key(), reEncryptInstructionFileRequest.instructionFileSuffix(), reEncryptInstructionFileRequest.enforceRotation());
+
+    }
+
+    private void enforceRotation(EncryptionMaterials newEncryptionMaterials, GetObjectRequest request) {
+        try {
+            DecryptionMaterials decryptedMaterials = this._cryptoMaterialsManager.decryptMaterials(
+                    DecryptMaterialsRequest.builder()
+                            .algorithmSuite(newEncryptionMaterials.algorithmSuite())
+                            .encryptedDataKeys(newEncryptionMaterials.encryptedDataKeys())
+                            .s3Request(request)
+                            .build()
+            );
+        } catch (S3EncryptionClientException e) {
+            return;
+        }
+        throw new S3EncryptionClientException("Re-encryption failed due to enforced rotation! Old keyring is still able to decrypt the newly encrypted data key");
+    }
+
+    //= specification/s3-encryption/client.md#required-api-operations
+    //# - PutObject MUST be implemented by the S3EC.
     /**
      * See {@link S3EncryptionClient#putObject(PutObjectRequest, RequestBody)}.
      * <p>
@@ -192,24 +379,25 @@ public class S3EncryptionClient extends DelegatingS3Client {
 
         if (_enableMultipartPutObject) {
             try {
-                CompleteMultipartUploadResponse completeResponse = multipartPutObject(putObjectRequest, requestBody);
-                PutObjectResponse response = PutObjectResponse.builder()
-                        .eTag(completeResponse.eTag())
-                        .build();
-                return response;
+                return multipartPutObject(putObjectRequest, requestBody);
             } catch (Throwable e) {
                 throw new S3EncryptionClientException("Exception while performing Multipart Upload PutObject", e);
             }
         }
+
         PutEncryptedObjectPipeline pipeline = PutEncryptedObjectPipeline.builder()
                 .s3AsyncClient(_wrappedAsyncClient)
                 .cryptoMaterialsManager(_cryptoMaterialsManager)
                 .secureRandom(_secureRandom)
+                .instructionFileConfig(_instructionFileConfig)
+                .encryptionAlgorithm(_encryptionAlgorithm)
                 .build();
 
         ExecutorService singleThreadExecutor = Executors.newSingleThreadExecutor();
 
         try {
+            //= specification/s3-encryption/client.md#required-api-operations
+            //# - PutObject MUST encrypt its input data before it is uploaded to S3.
             CompletableFuture<PutObjectResponse> futurePut = pipeline.putObject(putObjectRequest,
                     AsyncRequestBody.fromInputStream(
                             requestBody.contentStreamProvider().newStream(),
@@ -234,6 +422,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
 
     }
 
+    //= specification/s3-encryption/client.md#required-api-operations
+    //# - GetObject MUST be implemented by the S3EC.
     /**
      * See {@link S3EncryptionClient#getObject(GetObjectRequest, ResponseTransformer)}
      * <p>
@@ -255,6 +445,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
                            ResponseTransformer<GetObjectResponse, T> responseTransformer)
             throws AwsServiceException, SdkClientException {
 
+        //= specification/s3-encryption/client.md#required-api-operations
+        //# - GetObject MUST decrypt data received from the S3 server and return it as plaintext.
         GetEncryptedObjectPipeline pipeline = GetEncryptedObjectPipeline.builder()
                 .s3AsyncClient(_wrappedAsyncClient)
                 .cryptoMaterialsManager(_cryptoMaterialsManager)
@@ -262,19 +454,37 @@ public class S3EncryptionClient extends DelegatingS3Client {
                 .enableDelayedAuthentication(_enableDelayedAuthenticationMode)
                 .bufferSize(_bufferSize)
                 .instructionFileConfig(_instructionFileConfig)
+                .commitmentPolicy(_commitmentPolicy)
                 .build();
 
+        ResponseInputStream<GetObjectResponse> joinFutureGet = null;
+        boolean callerOwnsStream = false;
         try {
-            ResponseInputStream<GetObjectResponse> joinFutureGet = pipeline.getObject(getObjectRequest, AsyncResponseTransformer.toBlockingInputStream()).join();
-            return responseTransformer.transform(joinFutureGet.response(), AbortableInputStream.create(joinFutureGet));
+            joinFutureGet = pipeline.getObject(getObjectRequest, AsyncResponseTransformer.toBlockingInputStream()).join();
+            T result = responseTransformer.transform(joinFutureGet.response(), AbortableInputStream.create(joinFutureGet));
+            // Transformers that need the connection left open (e.g. toInputStream) return the stream to
+            // the caller, who becomes responsible for closing it.
+            callerOwnsStream = responseTransformer.needsConnectionLeftOpen();
+            return result;
         } catch (CompletionException e) {
             throw new S3EncryptionClientException(e.getCause().getMessage(), e.getCause());
         } catch (Exception e) {
             throw new S3EncryptionClientException("Unable to transform response.", e);
+        } finally {
+            // Unless the caller now owns the stream, close it so the underlying connection is released
+            // even if the transformer did not read the response to the end or threw.
+            if (joinFutureGet != null && !callerOwnsStream) {
+                try {
+                    joinFutureGet.close();
+                } catch (IOException e) {
+                    // Don't let a close failure mask the transformed result or the original exception.
+                    LogFactory.getLog(getClass()).debug("Unable to close GetObject response stream.", e);
+                }
+            }
         }
     }
 
-    private CompleteMultipartUploadResponse multipartPutObject(PutObjectRequest request, RequestBody requestBody) throws Throwable {
+    private PutObjectResponse multipartPutObject(PutObjectRequest request, RequestBody requestBody) throws Throwable {
         // Similar logic exists in the MultipartUploadObjectPipeline,
         // but the request types do not match so refactoring is not possible
         final long contentLength;
@@ -354,7 +564,7 @@ public class S3EncryptionClient extends DelegatingS3Client {
             outputStream.cleanup();
         }
         // Complete upload
-        return observer.onCompletion(partETags);
+        return ConvertSDKRequests.convertResponse(observer.onCompletion(partETags));
     }
 
     private <T extends Throwable> T onAbort(UploadObjectObserver observer, T t) {
@@ -362,6 +572,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
         throw new S3EncryptionClientException(t.getMessage(), t);
     }
 
+    //= specification/s3-encryption/client.md#required-api-operations
+    //# - DeleteObject MUST be implemented by the S3EC.
     /**
      * See {@link S3Client#deleteObject(DeleteObjectRequest)}.
      * <p>
@@ -375,16 +587,20 @@ public class S3EncryptionClient extends DelegatingS3Client {
     public DeleteObjectResponse deleteObject(DeleteObjectRequest deleteObjectRequest) throws AwsServiceException,
             SdkClientException {
         DeleteObjectRequest actualRequest = deleteObjectRequest.toBuilder()
-                .overrideConfiguration(API_NAME_INTERCEPTOR)
+                .overrideConfiguration(ApiNameVersion.addApiNameToOverrideConfiguration(deleteObjectRequest.overrideConfiguration()))
                 .build();
 
         try {
-            // Delete the object
+            //= specification/s3-encryption/client.md#required-api-operations
+            //= type=implementation
+            //# - DeleteObject MUST delete the given object key.
             DeleteObjectResponse deleteObjectResponse = _wrappedAsyncClient.deleteObject(actualRequest).join();
-            // If Instruction file exists, delete the instruction file as well.
-            String instructionObjectKey = deleteObjectRequest.key() + INSTRUCTION_FILE_SUFFIX;
+            //= specification/s3-encryption/client.md#required-api-operations
+            //= type=implementation
+            //# - DeleteObject MUST delete the associated instruction file using the default instruction file suffix.
+            String instructionObjectKey = deleteObjectRequest.key() + DEFAULT_INSTRUCTION_FILE_SUFFIX;
             _wrappedAsyncClient.deleteObject(builder -> builder
-                    .overrideConfiguration(API_NAME_INTERCEPTOR)
+                    .overrideConfiguration(ApiNameVersion.addApiNameToOverrideConfiguration(deleteObjectRequest.overrideConfiguration()))
                     .bucket(deleteObjectRequest.bucket())
                     .key(instructionObjectKey)).join();
             // Return original deletion
@@ -396,6 +612,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
         }
     }
 
+    //= specification/s3-encryption/client.md#required-api-operations
+    //# - DeleteObjects MUST be implemented by the S3EC.
     /**
      * See {@link S3Client#deleteObjects(DeleteObjectsRequest)}.
      * <p>
@@ -409,15 +627,19 @@ public class S3EncryptionClient extends DelegatingS3Client {
     public DeleteObjectsResponse deleteObjects(DeleteObjectsRequest deleteObjectsRequest) throws AwsServiceException,
             SdkClientException {
         DeleteObjectsRequest actualRequest = deleteObjectsRequest.toBuilder()
-                .overrideConfiguration(API_NAME_INTERCEPTOR)
+                .overrideConfiguration(ApiNameVersion.addApiNameToOverrideConfiguration(deleteObjectsRequest.overrideConfiguration()))
                 .build();
         try {
-            // Delete the objects
+            //= specification/s3-encryption/client.md#required-api-operations
+            //= type=implementation
+            //# - DeleteObjects MUST delete each of the given objects.
             DeleteObjectsResponse deleteObjectsResponse = _wrappedAsyncClient.deleteObjects(actualRequest).join();
-            // If Instruction files exists, delete the instruction files as well.
+            //= specification/s3-encryption/client.md#required-api-operations
+            //= type=implementation
+            //# - DeleteObjects MUST delete each of the corresponding instruction files using the default instruction file suffix.
             List<ObjectIdentifier> deleteObjects = instructionFileKeysToDelete(deleteObjectsRequest);
             _wrappedAsyncClient.deleteObjects(DeleteObjectsRequest.builder()
-                    .overrideConfiguration(API_NAME_INTERCEPTOR)
+                    .overrideConfiguration(ApiNameVersion.addApiNameToOverrideConfiguration(deleteObjectsRequest.overrideConfiguration()))
                     .bucket(deleteObjectsRequest.bucket())
                     .delete(builder -> builder.objects(deleteObjects))
                     .build()).join();
@@ -429,6 +651,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
         }
     }
 
+    //= specification/s3-encryption/client.md#optional-api-operations
+    //# - CreateMultipartUpload MAY be implemented by the S3EC.
     /**
      * See {@link S3Client#createMultipartUpload(CreateMultipartUploadRequest)}
      * <p>
@@ -450,6 +674,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
         }
     }
 
+    //= specification/s3-encryption/client.md#optional-api-operations
+    //# - UploadPart MAY be implemented by the S3EC.
     /**
      * See {@link S3Client#uploadPart(UploadPartRequest, RequestBody)}
      *
@@ -473,6 +699,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
         }
     }
 
+    //= specification/s3-encryption/client.md#optional-api-operations
+    //# - CompleteMultipartUpload MAY be implemented by the S3EC.
     /**
      * See {@link S3Client#completeMultipartUpload(CompleteMultipartUploadRequest)}
      * @param request the request instance
@@ -490,6 +718,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
         }
     }
 
+    //= specification/s3-encryption/client.md#optional-api-operations
+    //# - AbortMultipartUpload MAY be implemented by the S3EC.
     /**
      * See {@link S3Client#abortMultipartUpload(AbortMultipartUploadRequest)}
      * @param request the request instance
@@ -530,14 +760,22 @@ public class S3EncryptionClient extends DelegatingS3Client {
         private SecretKey _aesKey;
         private PartialRsaKeyPair _rsaKeyPair;
         private String _kmsKeyId;
+        //= specification/s3-encryption/client.md#enable-legacy-wrapping-algorithms
+        //# The option to enable legacy wrapping algorithms MUST be set to false by default.
         private boolean _enableLegacyWrappingAlgorithms = false;
+        //= specification/s3-encryption/client.md#enable-delayed-authentication
+        //# Delayed Authentication mode MUST be set to false by default.
         private boolean _enableDelayedAuthenticationMode = false;
         private boolean _enableMultipartPutObject = false;
         private Provider _cryptoProvider = null;
         private SecureRandom _secureRandom = new SecureRandom();
+        //= specification/s3-encryption/client.md#enable-legacy-unauthenticated-modes
+        //# The option to enable legacy unauthenticated modes MUST be set to false by default.
         private boolean _enableLegacyUnauthenticatedModes = false;
         private long _bufferSize = -1L;
         private InstructionFileConfig _instructionFileConfig = null;
+        private AlgorithmSuite _encryptionAlgorithm = AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY;
+        private CommitmentPolicy _commitmentPolicy = CommitmentPolicy.REQUIRE_ENCRYPT_REQUIRE_DECRYPT;
         // generic AwsClient configuration to be shared by default clients
         private AwsCredentialsProvider _awsCredentialsProvider = null;
         private Region _region = null;
@@ -561,6 +799,9 @@ public class S3EncryptionClient extends DelegatingS3Client {
         private Builder() {
         }
 
+        //= specification/s3-encryption/client.md#wrapped-s3-client-s
+        //= type=implementation
+        //# The S3EC MUST support the option to provide an SDK S3 client instance during its initialization.
         /**
          * Sets the wrappedClient to be used for non-cryptographic operations.
          */
@@ -570,6 +811,9 @@ public class S3EncryptionClient extends DelegatingS3Client {
          */
         @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Pass mutability into wrapping client")
         public Builder wrappedClient(S3Client _wrappedClient) {
+            //= specification/s3-encryption/client.md#wrapped-s3-client-s
+            //= type=implementation
+            //# The S3EC MUST NOT support use of S3EC as the provided S3 client during its initialization; it MUST throw an exception in this case.
             if (_wrappedClient instanceof S3EncryptionClient) {
                 throw new S3EncryptionClientException("Cannot use S3EncryptionClient as wrapped client");
             }
@@ -577,6 +821,9 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
+        //= specification/s3-encryption/client.md#wrapped-s3-client-s
+        //= type=implementation
+        //# The S3EC MUST support the option to provide an SDK S3 client instance during its initialization.
         /**
          * Sets the wrappedAsyncClient to be used for cryptographic operations.
          */
@@ -586,6 +833,9 @@ public class S3EncryptionClient extends DelegatingS3Client {
          */
         @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Pass mutability into wrapping client")
         public Builder wrappedAsyncClient(S3AsyncClient _wrappedAsyncClient) {
+            //= specification/s3-encryption/client.md#wrapped-s3-client-s
+            //= type=implementation
+            //# The S3EC MUST NOT support use of S3EC as the provided S3 client during its initialization; it MUST throw an exception in this case.
             if (_wrappedAsyncClient instanceof S3AsyncEncryptionClient) {
                 throw new S3EncryptionClientException("Cannot use S3AsyncEncryptionClient as wrapped client");
             }
@@ -672,12 +922,19 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
-        // We only want one way to use a key, if more than one is set, throw an error
+        //= specification/s3-encryption/client.md#cryptographic-materials
+        //= type=implementation
+        //# The S3EC MUST accept either one CMM or one Keyring instance upon initialization.
+        //= specification/s3-encryption/client.md#cryptographic-materials
+        //# The S3EC MAY accept key material directly.
         private void checkKeyOptions() {
             if (onlyOneNonNull(_cryptoMaterialsManager, _keyring, _aesKey, _rsaKeyPair, _kmsKeyId)) {
                 return;
             }
 
+            //= specification/s3-encryption/client.md#cryptographic-materials
+            //= type=implementation
+            //# If both a CMM and a Keyring are provided, the S3EC MUST throw an exception.
             throw new S3EncryptionClientException("Only one may be set of: crypto materials manager, keyring, AES key, RSA key pair, KMS key id");
         }
 
@@ -696,6 +953,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return haveOneNonNull;
         }
 
+        //= specification/s3-encryption/client.md#enable-legacy-wrapping-algorithms
+        //# The S3EC MUST support the option to enable or disable legacy wrapping algorithms.
         /**
          * When set to true, decryption of objects using legacy key wrapping
          * modes is enabled.
@@ -707,6 +966,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
+        //= specification/s3-encryption/client.md#enable-legacy-unauthenticated-modes
+        //# The S3EC MUST support the option to enable or disable legacy unauthenticated modes (content encryption algorithms).
         /**
          * When set to true, decryption of content using legacy encryption algorithms
          * is enabled. This includes use of GetObject requests with a range, as this
@@ -719,6 +980,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
+        //= specification/s3-encryption/client.md#enable-delayed-authentication
+        //# The S3EC MUST support the option to enable or disable Delayed Authentication mode.
         /**
          * When set to true, authentication of streamed objects is delayed until the
          * entire object is read from the stream. When this mode is enabled, the consuming
@@ -745,6 +1008,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
+        //= specification/s3-encryption/client.md#set-buffer-size
+        //# The S3EC SHOULD accept a configurable buffer size which refers to the maximum ciphertext length in bytes to store in memory when Delayed Authentication mode is disabled.
         /**
          * Sets the buffer size for safe authentication used when delayed authentication mode is disabled.
          * If buffer size is not given during client configuration, default buffer size is set to 64MiB.
@@ -778,6 +1043,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
+        //= specification/s3-encryption/client.md#randomness
+        //# The S3EC MAY accept a source of randomness during client initialization.
         /**
          * Allows the user to pass an instance of {@link SecureRandom} to be used
          * for generating keys and IVs. Advanced option. Users who provide a {@link SecureRandom}
@@ -793,6 +1060,10 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
+        //= specification/s3-encryption/client.md#instruction-file-configuration
+        //# If the S3EC in a given language supports Instruction Files, then it MUST accept Instruction File Configuration during its initialization.
+        //= specification/s3-encryption/client.md#instruction-file-configuration
+        //# The S3EC MAY support the option to provide Instruction File Configuration during its initialization.
         /**
          * Sets the Instruction File configuration for the S3 Encryption Client.
          * The InstructionFileConfig can be used to specify an S3 client to use for retrieval of Instruction files,
@@ -805,6 +1076,45 @@ public class S3EncryptionClient extends DelegatingS3Client {
             return this;
         }
 
+        //= specification/s3-encryption/client.md#encryption-algorithm
+        //# The S3EC MUST support configuration of the encryption algorithm (or algorithm suite) during its initialization.
+        /**
+         * Sets the {@link AlgorithmSuite} to encrypt with.
+         * <p>
+         * Defaults to AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY which provides key commitment.
+         * Objects encrypted with this default algorithm can only be decrypted by version 3.6.0 or later.
+         *
+         * @param encryptionAlgorithm The {@link AlgorithmSuite}
+         * @return The Builder, for method chaining
+         */
+        public Builder encryptionAlgorithm(AlgorithmSuite encryptionAlgorithm) {
+            _encryptionAlgorithm = encryptionAlgorithm;
+            return this;
+        }
+
+        //= specification/s3-encryption/client.md#key-commitment
+        //# The S3EC MUST support configuration of the [Key Commitment policy](./key-commitment.md) during its initialization.
+        /**
+         * Sets the commitment policy for this S3 encryption client.
+         * The commitment policy determines whether the client requires, forbids, or allows
+         * key commitment during encryption and decryption operations.
+         * <p>
+         * Defaults to REQUIRE_ENCRYPT_REQUIRE_DECRYPT which provides the highest security.
+         * This policy will reject messages encrypted without key commitment, so it should be only used when all the objects expected to succeed decryption have been encrypted using key commitment.
+         *
+         * @param commitmentPolicy the commitment policy to use
+         * @return this builder instance for method chaining
+         * @see CommitmentPolicy
+         */
+        public Builder commitmentPolicy(CommitmentPolicy commitmentPolicy) {
+            _commitmentPolicy = commitmentPolicy;
+            return this;
+        }
+
+        //= specification/s3-encryption/client.md#inherited-sdk-configuration
+        //# The S3EC MAY support directly configuring the wrapped SDK clients through its initialization.
+        //= specification/s3-encryption/client.md#inherited-sdk-configuration
+        //# For example, the S3EC MAY accept a credentials provider instance during its initialization.
         /**
          * The credentials provider to use for all inner clients, including KMS, if a KMS key ID is provided.
          * Note that if a wrapped client is configured, the wrapped client will take precedence over this option.
@@ -1070,15 +1380,28 @@ public class S3EncryptionClient extends DelegatingS3Client {
             if (!onlyOneNonNull(_cryptoMaterialsManager, _keyring, _aesKey, _rsaKeyPair, _kmsKeyId)) {
                 throw new S3EncryptionClientException("Exactly one must be set of: crypto materials manager, keyring, AES key, RSA key pair, KMS key id");
             }
+            if (_enableLegacyWrappingAlgorithms && _keyring !=null) {
+                S3Keyring keyring = (S3Keyring) _keyring;
+                if (!keyring.areLegacyWrappingAlgorithmsEnabled()) {
+                    LogFactory.getLog(getClass()).warn("enableLegacyWrappingAlgorithms is set on the client, but is not set on the keyring provided. In order to enable legacy wrapping algorithms, set enableLegacyWrappingAlgorithms to true in the keyring's builder.");
+                }
+            }
 
             if (_bufferSize >= 0) {
                 if (_enableDelayedAuthenticationMode) {
+                    //= specification/s3-encryption/client.md#set-buffer-size
+                    //# If Delayed Authentication mode is enabled, and the buffer size has been set to a value other than its default, the S3EC MUST throw an exception.
                     throw new S3EncryptionClientException("Buffer size cannot be set when delayed authentication mode is enabled");
                 }
             } else {
+                //= specification/s3-encryption/client.md#set-buffer-size
+                //= type=implication
+                //# If Delayed Authentication mode is disabled, and no buffer size is provided, the S3EC MUST set the buffer size to a reasonable default.
                 _bufferSize = DEFAULT_BUFFER_SIZE_BYTES;
             }
 
+            //= specification/s3-encryption/client.md#inherited-sdk-configuration
+            //# If the S3EC accepts SDK client configuration, the configuration MUST be applied to all wrapped S3 clients.
             if (_wrappedClient == null) {
                 _wrappedClient = S3Client.builder()
                         .credentialsProvider(_awsCredentialsProvider)
@@ -1119,6 +1442,9 @@ public class S3EncryptionClient extends DelegatingS3Client {
                         .build();
             }
 
+            //= specification/s3-encryption/client.md#instruction-file-configuration
+            //= type=implication
+            //# In this case, the Instruction File Configuration SHOULD be optional, such that its default configuration is used when none is provided.
             if (_instructionFileConfig == null) {
                 _instructionFileConfig = InstructionFileConfig.builder()
                         .instructionFileClient(_wrappedClient)
@@ -1139,6 +1465,9 @@ public class S3EncryptionClient extends DelegatingS3Client {
                             .secureRandom(_secureRandom)
                             .build();
                 } else if (_kmsKeyId != null) {
+                    //= specification/s3-encryption/client.md#inherited-sdk-configuration
+                    //= type=implementation
+                    //# If the S3EC accepts SDK client configuration, the configuration MUST be applied to all wrapped SDK clients including the KMS client.
                     KmsClient kmsClient = KmsClient.builder()
                             .credentialsProvider(_awsCredentialsProvider)
                             .region(_region)
@@ -1156,6 +1485,8 @@ public class S3EncryptionClient extends DelegatingS3Client {
                 }
             }
 
+            //= specification/s3-encryption/client.md#cryptographic-materials
+            //# When a Keyring is provided, the S3EC MUST create an instance of the DefaultCMM using the provided Keyring.
             if (_cryptoMaterialsManager == null) {
                 _cryptoMaterialsManager = DefaultCryptoMaterialsManager.builder()
                         .keyring(_keyring)
@@ -1167,8 +1498,36 @@ public class S3EncryptionClient extends DelegatingS3Client {
                     .s3AsyncClient(_wrappedAsyncClient)
                     .cryptoMaterialsManager(_cryptoMaterialsManager)
                     .secureRandom(_secureRandom)
+                    .instructionFileConfig(_instructionFileConfig)
+                    .encryptionAlgorithm(_encryptionAlgorithm)
                     .build();
 
+            //= specification/s3-encryption/client.md#encryption-algorithm
+            //# The S3EC MUST validate that the configured encryption algorithm is not legacy.
+            if (_encryptionAlgorithm.isLegacy()) {
+                //= specification/s3-encryption/client.md#encryption-algorithm
+                //# If the configured encryption algorithm is legacy, then the S3EC MUST throw an exception.
+                throw new S3EncryptionClientException("Encryption algorithm provided is LEGACY! Please specify a fully-supported encryption algorithm.");
+            }
+
+            //= specification/s3-encryption/client.md#key-commitment
+            //# The S3EC MUST validate the configured Encryption Algorithm against the provided key commitment policy.
+            if (_commitmentPolicy.requiresEncrypt() && !_encryptionAlgorithm.isCommitting()) {
+                //= specification/s3-encryption/client.md#key-commitment
+                //# If the configured Encryption Algorithm is incompatible with the key commitment policy, then it MUST throw an exception.
+                throw new S3EncryptionClientException("The commitment policy requires encryption with a committing algorithm suite, " +
+                        "but the specified encryption algorithm does not support key commitment. " +
+                        "Please configure a committing algorithm suite such as ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.");
+            }
+            //= specification/s3-encryption/key-commitment.md#commitment-policy
+            //# When the commitment policy is FORBID_ENCRYPT_ALLOW_DECRYPT, the S3EC MUST NOT encrypt using an algorithm suite which supports key commitment.
+            if (_commitmentPolicy.equals(CommitmentPolicy.FORBID_ENCRYPT_ALLOW_DECRYPT) && _encryptionAlgorithm.isCommitting()) {
+                //= specification/s3-encryption/client.md#key-commitment
+                //# If the configured Encryption Algorithm is incompatible with the key commitment policy, then it MUST throw an exception.
+                throw new S3EncryptionClientException("The commitment policy forbids encryption with committing algorithm suites, " +
+                        "but the specified encryption algorithm supports key commitment. " +
+                        "Please configure a non-committing algorithm suite such as ALG_AES_256_GCM_IV12_TAG16_NO_KDF or change the commitment policy.");
+            }
             return new S3EncryptionClient(this);
         }
 

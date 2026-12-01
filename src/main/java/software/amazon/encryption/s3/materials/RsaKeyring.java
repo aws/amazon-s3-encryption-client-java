@@ -13,9 +13,9 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.Key;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.spec.MGF1ParameterSpec;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -23,7 +23,7 @@ import java.util.Map;
  * This keyring can wrap keys with the active keywrap algorithm and
  * unwrap with the active and legacy algorithms for RSA keys.
  */
-public class RsaKeyring extends S3Keyring {
+public class RsaKeyring extends RawKeyring<PartialRsaKeyPair> {
 
     private final PartialRsaKeyPair _partialRsaKeyPair;
 
@@ -44,8 +44,11 @@ public class RsaKeyring extends S3Keyring {
 
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
+            // Find the appropriate key material to use for decryption
+            PartialRsaKeyPair keyPairToUse = findKeyMaterialForDecryption(materials, _partialRsaKeyPair);
+
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
-            cipher.init(Cipher.DECRYPT_MODE, _partialRsaKeyPair.getPrivateKey());
+            cipher.init(Cipher.DECRYPT_MODE, keyPairToUse.getPrivateKey());
 
             return cipher.doFinal(encryptedDataKey);
         }
@@ -67,8 +70,11 @@ public class RsaKeyring extends S3Keyring {
 
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
+            // Find the appropriate key material to use for decryption
+            PartialRsaKeyPair keyPairToUse = findKeyMaterialForDecryption(materials, _partialRsaKeyPair);
+
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
-            cipher.init(Cipher.UNWRAP_MODE, _partialRsaKeyPair.getPrivateKey());
+            cipher.init(Cipher.UNWRAP_MODE, keyPairToUse.getPrivateKey());
 
             Key plaintextKey = cipher.unwrap(encryptedDataKey, CIPHER_ALGORITHM, Cipher.SECRET_KEY);
 
@@ -94,6 +100,11 @@ public class RsaKeyring extends S3Keyring {
         }
 
         @Override
+        public EncryptionMaterials modifyMaterials(EncryptionMaterials materials) {
+            return modifyMaterialsForRawKeyring(materials);
+        }
+
+        @Override
         public String keyProviderInfo() {
             return KEY_PROVIDER_INFO;
         }
@@ -104,13 +115,6 @@ public class RsaKeyring extends S3Keyring {
         }
 
         @Override
-        public EncryptionMaterials modifyMaterials(EncryptionMaterials materials) {
-            warnIfEncryptionContextIsPresent(materials);
-
-            return materials;
-        }
-
-        @Override
         public byte[] encryptDataKey(SecureRandom secureRandom,
                                      EncryptionMaterials materials) throws GeneralSecurityException {
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
@@ -118,12 +122,17 @@ public class RsaKeyring extends S3Keyring {
 
             // Create a pseudo-data key with the content encryption appended to the data key
             byte[] dataKey = materials.plaintextDataKey();
-            byte[] dataCipherName = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
-            byte[] pseudoDataKey = new byte[1 + dataKey.length + dataCipherName.length];
+            byte[] dataCipherAlg;
+            if (materials.algorithmSuite().id() == AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.id()) {
+                dataCipherAlg = AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.idAsString().getBytes(StandardCharsets.UTF_8);
+            } else {
+                dataCipherAlg = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
+            }
+            byte[] pseudoDataKey = new byte[1 + dataKey.length + dataCipherAlg.length];
 
-            pseudoDataKey[0] = (byte)dataKey.length;
+            pseudoDataKey[0] = (byte) dataKey.length;
             System.arraycopy(dataKey, 0, pseudoDataKey, 1, dataKey.length);
-            System.arraycopy(dataCipherName, 0, pseudoDataKey, 1 + dataKey.length, dataCipherName.length);
+            System.arraycopy(dataCipherAlg, 0, pseudoDataKey, 1 + dataKey.length, dataCipherAlg.length);
 
             byte[] ciphertext = cipher.wrap(new SecretKeySpec(pseudoDataKey, materials.algorithmSuite().dataKeyAlgorithm()));
             return ciphertext;
@@ -131,8 +140,11 @@ public class RsaKeyring extends S3Keyring {
 
         @Override
         public byte[] decryptDataKey(DecryptionMaterials materials, byte[] encryptedDataKey) throws GeneralSecurityException {
+            // Find the appropriate key material to use for decryption
+            PartialRsaKeyPair keyPairToUse = findKeyMaterialForDecryption(materials, _partialRsaKeyPair);
+
             final Cipher cipher = CryptoFactory.createCipher(CIPHER_ALGORITHM, materials.cryptoProvider());
-            cipher.init(Cipher.UNWRAP_MODE, _partialRsaKeyPair.getPrivateKey(), OAEP_PARAMETER_SPEC);
+            cipher.init(Cipher.UNWRAP_MODE, keyPairToUse.getPrivateKey(), OAEP_PARAMETER_SPEC);
 
             String dataKeyAlgorithm = materials.algorithmSuite().dataKeyAlgorithm();
             Key pseudoDataKey = cipher.unwrap(encryptedDataKey, dataKeyAlgorithm, Cipher.SECRET_KEY);
@@ -146,8 +158,16 @@ public class RsaKeyring extends S3Keyring {
                 throw new S3EncryptionClientException("Invalid key length (" + dataKeyLengthBytes + ") in encrypted data key");
             }
 
-//            int dataCipherNameLength = pseudoDataKey.length - dataKeyLengthBytes - 1;
-            int dataCipherNameLength = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8).length;
+            byte[] expectedDataCipherAlg;
+            // For V3 committed algorithms (both GCM 115 and CTR 116), use GCM's suite ID string (115/0x0073)
+            if (materials.algorithmSuite().id() == AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.id() ||
+                    materials.algorithmSuite().id() == AlgorithmSuite.ALG_AES_256_CTR_HKDF_SHA512_COMMIT_KEY.id()) {
+                expectedDataCipherAlg = AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY.idAsString().getBytes(StandardCharsets.UTF_8);
+            } else {
+                expectedDataCipherAlg = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
+            }
+
+            int dataCipherNameLength = expectedDataCipherAlg.length;
             if (dataCipherNameLength <= 0) {
                 throw new S3EncryptionClientException("Invalid data cipher name length (" + dataCipherNameLength + ") in encrypted data key");
             }
@@ -157,8 +177,7 @@ public class RsaKeyring extends S3Keyring {
             System.arraycopy(pseudoDataKey, 1, dataKey, 0, dataKeyLengthBytes);
             System.arraycopy(pseudoDataKey, 1 + dataKeyLengthBytes, dataCipherName, 0, dataCipherNameLength);
 
-            byte[] expectedDataCipherName = AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF.cipherName().getBytes(StandardCharsets.UTF_8);
-            if (!Arrays.equals(expectedDataCipherName, dataCipherName)) {
+            if (!MessageDigest.isEqual(expectedDataCipherAlg, dataCipherName)) {
                 throw new S3EncryptionClientException("The data cipher does not match the data cipher used for encryption. The object may be altered or corrupted");
             }
 
@@ -197,7 +216,7 @@ public class RsaKeyring extends S3Keyring {
         return decryptDataKeyStrategies;
     }
 
-    public static class Builder extends S3Keyring.Builder<S3Keyring, Builder> {
+    public static class Builder extends RawKeyring.Builder<RsaKeyring, RsaKeyring.Builder, PartialRsaKeyPair> {
         private PartialRsaKeyPair _partialRsaKeyPair;
 
         private Builder() {
@@ -215,8 +234,12 @@ public class RsaKeyring extends S3Keyring {
         }
 
         public RsaKeyring build() {
+            if (_partialRsaKeyPair == null) {
+                throw new S3EncryptionClientException("No key pair provided for RSA Keyring");
+            }
             return new RsaKeyring(this);
         }
+
     }
 
 }
