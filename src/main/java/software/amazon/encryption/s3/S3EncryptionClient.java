@@ -249,6 +249,12 @@ public class S3EncryptionClient extends DelegatingS3Client {
                 .build();
 
         ResponseInputStream<GetObjectResponse> response = this.getObject(request);
+        // Only the object's metadata is needed, so close the response stream to release the connection
+        try {
+            response.close();
+        } catch (IOException e) {
+            LogFactory.getLog(getClass()).debug("Unable to close GetObject response stream.", e);
+        }
         ContentMetadataDecodingStrategy decodingStrategy = new ContentMetadataDecodingStrategy(_instructionFileConfig);
         ContentMetadata contentMetadata = decodingStrategy.decode(request, response.response());
 

@@ -19,12 +19,14 @@ import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junitpioneer.jupiter.RetryingTest;
 import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.protocols.jsoncore.JsonNode;
 import software.amazon.awssdk.protocols.jsoncore.JsonNodeParser;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.encryption.s3.algorithms.AlgorithmSuite;
 import software.amazon.encryption.s3.internal.InstructionFileConfig;
 import software.amazon.encryption.s3.internal.ReEncryptInstructionFileRequest;
@@ -36,6 +38,7 @@ import software.amazon.encryption.s3.materials.RsaKeyring;
 
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -49,6 +52,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static software.amazon.encryption.s3.S3EncryptionClient.withCustomInstructionFileSuffix;
 import static software.amazon.encryption.s3.utils.S3EncryptionClientTestResources.BUCKET;
 import static software.amazon.encryption.s3.utils.S3EncryptionClientTestResources.appendTestSuffix;
@@ -372,6 +381,57 @@ public class S3EncryptionClientReEncryptInstructionFileTest {
         }
 
         deleteObject(BUCKET, objectKey, client);
+    }
+
+    @RetryingTest(3)
+    public void testReEncryptInstructionFileClosesGetObjectStream() throws IOException {
+        AesKeyring keyring = AesKeyring
+                .builder()
+                .wrappingKey(AES_KEY)
+                .build();
+
+        // Intentionally return no instruction file so re-encryption stops right after the GetObject stream is closed
+        S3Client instructionFileClient = mock(S3Client.class);
+        when(instructionFileClient.getObject(any(GetObjectRequest.class)))
+                .thenThrow(NoSuchKeyException.builder().build());
+
+        S3EncryptionClient client = spy(S3EncryptionClient
+                .builderV4()
+                .keyring(keyring)
+                .instructionFileConfig(
+                        InstructionFileConfig
+                                .builder()
+                                .instructionFileClient(instructionFileClient)
+                                .enableInstructionFilePutObject(true)
+                                .build()
+                )
+                .build());
+
+        final String objectKey = appendTestSuffix(
+                "re-encrypt-instruction-file-closes-get-object-stream-test"
+        );
+
+        // Mock GetObject response stream
+        ByteArrayInputStream objectStream = spy(new ByteArrayInputStream(new byte[0]));
+        ResponseInputStream<GetObjectResponse> responseInputStream =
+                new ResponseInputStream<>(GetObjectResponse.builder().build(), objectStream);
+        doReturn(responseInputStream).when(client).getObject(any(GetObjectRequest.class));
+
+        ReEncryptInstructionFileRequest reEncryptInstructionFileRequest =
+                ReEncryptInstructionFileRequest
+                        .builder()
+                        .bucket(BUCKET)
+                        .key(objectKey)
+                        .newKeyring(keyring)
+                        .build();
+
+        // Instruction file is missing so re-encryption fails, but the GetObject stream should still be closed
+        try {
+            client.reEncryptInstructionFile(reEncryptInstructionFileRequest);
+            throw new RuntimeException("Expected failure");
+        } catch (S3EncryptionClientException e) {
+            verify(objectStream).close();
+        }
     }
 
     @RetryingTest(3)
