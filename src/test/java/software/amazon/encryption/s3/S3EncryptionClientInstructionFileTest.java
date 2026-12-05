@@ -14,6 +14,7 @@ import org.junitpioneer.jupiter.RetryingTest;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.protocols.jsoncore.JsonNode;
 import software.amazon.awssdk.protocols.jsoncore.JsonNodeParser;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -337,6 +338,40 @@ public class S3EncryptionClientInstructionFileTest {
         deleteObject(BUCKET, objectKey, s3Client);
         s3Client.close();
         defaultClient.close();
+    }
+
+    @RetryingTest(3)
+    public void testGetObjectReleasesInstructionFileConnection() {
+        final String objectKey = appendTestSuffix("instruction-file-connection-release");
+        final String input = "SimpleTestOfV3EncryptionClient";
+        S3Client wrappedClient = S3Client.builder()
+                .httpClientBuilder(ApacheHttpClient.builder().maxConnections(1))
+                .build();
+        S3Client s3Client = S3EncryptionClient.builderV4()
+                .instructionFileConfig(InstructionFileConfig.builder()
+                        .instructionFileClient(wrappedClient)
+                        .enableInstructionFilePutObject(true)
+                        .build())
+                .kmsKeyId(KMS_KEY_ID)
+                .build();
+
+        s3Client.putObject(builder -> builder
+                .bucket(BUCKET)
+                .key(objectKey)
+                .build(), RequestBody.fromString(input));
+
+        // Repeated GetObject calls only succeed if the instruction file connection is released
+        for (int i = 0; i < 3; i++) {
+            ResponseBytes<GetObjectResponse> objectResponse = s3Client.getObjectAsBytes(builder -> builder
+                    .bucket(BUCKET)
+                    .key(objectKey)
+                    .build());
+            String output = objectResponse.asUtf8String();
+            assertEquals(input, output);
+        }
+
+        deleteObject(BUCKET, objectKey, s3Client);
+        s3Client.close();
     }
 
     @RetryingTest(3)
