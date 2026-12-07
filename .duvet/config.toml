@@ -2,6 +2,8 @@
 
 [[source]]
 pattern = "src/**/*.java"
+[[source]]
+pattern = "compliance_exceptions/*.txt"
 
 # Include required specifications here
 [[specification]]
@@ -16,6 +18,12 @@ source = "specification/s3-encryption/key-commitment.md"
 source = "specification/s3-encryption/key-derivation.md"
 [[specification]]
 source = "specification/s3-encryption/data-format/content-metadata.md"
+[[specification]]
+source = "specification/s3-encryption/materials/keyrings.md"
+[[specification]]
+source = "specification/s3-encryption/materials/s3-keyring.md"
+[[specification]]
+source = "specification/s3-encryption/materials/s3-kms-keyring.md"
 [[specification]]
 source = "specification/s3-encryption/data-format/metadata-strategy.md"
 
