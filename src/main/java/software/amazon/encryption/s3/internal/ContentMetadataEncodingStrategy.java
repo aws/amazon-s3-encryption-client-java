@@ -217,8 +217,6 @@ public class ContentMetadataEncodingStrategy {
         //# - If the object is encrypted using AES-CBC for content encryption, then the the mapkey "x-amz-tag-len" MUST NOT be present.
         if (materials.algorithmSuite().cipherName().contains("GCM")) {
             metadata.put(MetadataKeyConstants.CONTENT_CIPHER_TAG_LENGTH, Integer.toString(materials.algorithmSuite().cipherTagLengthBits()));
-        } else {
-            throw new S3EncryptionClientException("Only AES-GCM encryption is supported for encryption. AES-CBC is deprecated.");
         }
         metadata.put(MetadataKeyConstants.ENCRYPTED_DATA_KEY_ALGORITHM, edk.keyProviderInfo());
 
