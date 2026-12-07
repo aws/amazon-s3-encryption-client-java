@@ -2,15 +2,12 @@ name: duvet
 
 on:
   workflow_call:
-    # Optional inputs that can be provided when calling this workflow
 
 jobs:
-  test:
-    runs-on: macos-latest
+  duvet:
+    runs-on: codebuild-CryptoToolsCI-linux-amazon-s3-encryption-client-java-${{ github.run_id }}-${{ github.run_attempt }}
     permissions:
-      id-token: write
       contents: read
-      pages: write
 
     steps:
       - name: Checkout code
@@ -23,22 +20,16 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Clone duvet repository  
-        run: git clone https://github.com/awslabs/duvet.git /tmp/duvet
-
-      - name: Build and install duvet
-        run: |
-          cd /tmp/duvet
-          cargo xtask build
-          cargo install --path ./duvet
+      - name: Install duvet
+        run: cargo install duvet --locked --version 0.4.3
 
       - name: Run duvet
         run: make duvet
 
-      - name: Upload duvet reports
+      - name: Upload duvet report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reports
+          name: duvet-report
           include-hidden-files: true
           path: .duvet/reports/report.html
-          
