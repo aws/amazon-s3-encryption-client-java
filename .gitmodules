@@ -1,4 +1,3 @@
-[submodule "private_aws"]
+[submodule "specification"]
 	path = specification
 	url = https://github.com/awslabs/aws-encryption-sdk-specification.git
-	branch = tonyknap/s3ec-v3.0.1-candidate
