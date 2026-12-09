@@ -14,6 +14,7 @@ import software.amazon.awssdk.protocols.jsoncore.JsonWriter;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.encryption.s3.S3EncryptionClientException;
+import software.amazon.encryption.s3.algorithms.AlgorithmSuite;
 import software.amazon.encryption.s3.materials.EncryptedDataKey;
 import software.amazon.encryption.s3.materials.EncryptionMaterials;
 
@@ -217,6 +218,8 @@ public class ContentMetadataEncodingStrategy {
         //# - If the object is encrypted using AES-CBC for content encryption, then the the mapkey "x-amz-tag-len" MUST NOT be present.
         if (materials.algorithmSuite().cipherName().contains("GCM")) {
             metadata.put(MetadataKeyConstants.CONTENT_CIPHER_TAG_LENGTH, Integer.toString(materials.algorithmSuite().cipherTagLengthBits()));
+        } else if (materials.algorithmSuite() != AlgorithmSuite.ALG_AES_256_CBC_IV16_NO_KDF) {
+            throw new S3EncryptionClientException("Unsupported algorithm suite for V2 content metadata: " + materials.algorithmSuite().cipherName());
         }
         metadata.put(MetadataKeyConstants.ENCRYPTED_DATA_KEY_ALGORITHM, edk.keyProviderInfo());
 
