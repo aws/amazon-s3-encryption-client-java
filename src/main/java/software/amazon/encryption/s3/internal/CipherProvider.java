@@ -202,6 +202,7 @@ public class CipherProvider {
                     //# Decryption MUST fail.
                     //= specification/s3-encryption/decryption.md#cbc-decryption
                     //= type=exception
+                    //= reason=The S3EC rethrows the crypto provider's error message as is and does not add its own explanation.
                     //# The error SHOULD detail why the cipher could not be initialized
                     //# (such as CBC or PKCS5Padding is not supported by the underlying crypto provider).
                     cipher.init(materials.cipherMode().opMode(), materials.dataKey(), new IvParameterSpec(iv));
