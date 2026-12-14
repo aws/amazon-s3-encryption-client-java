@@ -229,6 +229,7 @@ public class ContentMetadataDecodingStrategy {
         String contentRange = response.contentRange();
         //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
         //= type=exception
+        //= reason=Java does not require this mapkey when reading. It is not needed to decrypt.
         //# - The mapkey "x-amz-unencrypted-content-length" SHOULD be present for V1 format objects.
         if (contentEncryptionAlgorithm == null
                 || contentEncryptionAlgorithm.equals(AlgorithmSuite.ALG_AES_256_CBC_IV16_NO_KDF.cipherName())) {
@@ -277,6 +278,7 @@ public class ContentMetadataDecodingStrategy {
                     //# - The mapkey "x-amz-key-v2" MUST be present for V2 format objects.
                     //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
                     //= type=exception
+                    //= reason=Java does not require this mapkey when reading. It is not needed to decrypt.
                     //# - The mapkey "x-amz-unencrypted-content-length" SHOULD be present for V2 format objects.
                     edkCiphertext = DECODER.decode(metadata.get(MetadataKeyConstants.ENCRYPTED_DATA_KEY_V2));
                 } else {

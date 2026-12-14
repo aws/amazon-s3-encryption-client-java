@@ -244,6 +244,7 @@ public class ContentMetadataEncodingStrategy {
         }
         //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
         //= type=exception
+        //= reason=Java does not write this mapkey. It is not needed to decrypt.
         //# - The mapkey "x-amz-unencrypted-content-length" SHOULD be present for V2 format objects.
         return metadata;
     }
