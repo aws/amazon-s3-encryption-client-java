@@ -31,6 +31,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -481,6 +482,29 @@ public class ContentMetadataStrategyTest {
     }
 
     @RetryingTest(3)
+    public void testExclusiveKeysCollisionV3() {
+        Map<String, String> metadata = new HashMap<>();
+        metadata.put("x-amz-c", "115");
+        metadata.put("x-amz-3", "ZW5jcnlwdGVkLWtleS1kYXRh");
+        metadata.put("x-amz-m", "{}");
+        metadata.put("x-amz-w", "02");
+        metadata.put("x-amz-d", "a2V5LWNvbW1pdG1lbnQtZGF0YQ==");
+        metadata.put("x-amz-i", "dGVzdC1tZXNzYWdlLWlk");
+        // Add v2 format exclusive key
+        metadata.put("x-amz-key-v2", "ZW5jcnlwdGVkLWtleS1kYXRh");
+
+        GetObjectResponse response = GetObjectResponse.builder()
+                .metadata(metadata)
+                .build();
+
+        //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
+        //= type=test
+        //# - If a mapkey exclusive to other (non-V3) format versions is present, the S3EC SHOULD throw an exception.
+        S3EncryptionClientException exception = assertThrows(S3EncryptionClientException.class, () -> decodingStrategy.decode(getObjectRequest, response));
+        assertTrue(exception.getMessage().contains("Content metadata is tampered, required metadata combination is illegal"));
+    }
+
+    @RetryingTest(3)
     public void testTagLengthValidationV2() {
         Map<String, String> metadata = new HashMap<>();
         metadata.put("x-amz-iv", "dGVzdC1pdi0xMi1i");
@@ -699,6 +723,73 @@ public class ContentMetadataStrategyTest {
         assertTrue(matDesc.contains("AES/GCM/NoPadding"));
         assertTrue(matDesc.contains("custom"));
         assertTrue(matDesc.contains("value"));
+    }
+
+    @RetryingTest(3)
+    public void testEncodeMetadataV2CBCOmitsTagLength() {
+        EncryptedDataKey edk = EncryptedDataKey.builder()
+                .encryptedDataKey("encrypted-key-data".getBytes(StandardCharsets.UTF_8))
+                .keyProviderId("test-provider")
+                .keyProviderInfo("AES/GCM")
+                .build();
+
+        EncryptionMaterials materials = EncryptionMaterials.builder()
+                .algorithmSuite(AlgorithmSuite.ALG_AES_256_CBC_IV16_NO_KDF)
+                .encryptedDataKeys(java.util.Collections.singletonList(edk))
+                .build();
+
+        byte[] iv = "test-iv-16-bytes".getBytes(StandardCharsets.UTF_8);
+
+        PutObjectRequest originalRequest = PutObjectRequest.builder()
+                .bucket("test-bucket")
+                .key("test-key")
+                .build();
+
+        PutObjectRequest result = encodingStrategy.encodeMetadata(materials, iv, originalRequest);
+
+        Map<String, String> metadata = result.metadata();
+        assertNotNull(metadata);
+        assertEquals("AES/CBC/PKCS5Padding",
+                metadata.get(MetadataKeyConstants.CONTENT_CIPHER));
+        //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
+        //= type=test
+        //# - If the object is encrypted using AES-CBC for content encryption, then the the mapkey "x-amz-tag-len" MUST NOT be present.
+        assertFalse(metadata.containsKey(MetadataKeyConstants.CONTENT_CIPHER_TAG_LENGTH));
+    }
+
+    @RetryingTest(3)
+    public void testEncodeMetadataV2KeepsUtf8MaterialsDescription() {
+        EncryptedDataKey edk = EncryptedDataKey.builder()
+                .encryptedDataKey("encrypted-key-data".getBytes(StandardCharsets.UTF_8))
+                .keyProviderId("test-provider")
+                .keyProviderInfo("AES/GCM")
+                .build();
+
+        MaterialsDescription materialsDescription = MaterialsDescription.builder()
+                .put("purpose", "我的源资源")
+                .build();
+
+        EncryptionMaterials materials = EncryptionMaterials.builder()
+                .algorithmSuite(AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF)
+                .encryptedDataKeys(java.util.Collections.singletonList(edk))
+                .materialsDescription(materialsDescription)
+                .build();
+
+        byte[] iv = "test-iv-12-b".getBytes(StandardCharsets.UTF_8);
+
+        PutObjectRequest originalRequest = PutObjectRequest.builder()
+                .bucket("test-bucket")
+                .key("test-key")
+                .build();
+
+        PutObjectRequest result = encodingStrategy.encodeMetadata(materials, iv, originalRequest);
+
+        String matDesc = result.metadata().get(MetadataKeyConstants.ENCRYPTED_DATA_KEY_MATDESC_OR_EC);
+        assertNotNull(matDesc);
+        //= specification/s3-encryption/data-format/content-metadata.md#us-ascii-preferred-string
+        //= type=test
+        //# An implementation MAY support UTF-8.
+        assertTrue(matDesc.contains("我的源资源"));
     }
 
     @RetryingTest(3)
