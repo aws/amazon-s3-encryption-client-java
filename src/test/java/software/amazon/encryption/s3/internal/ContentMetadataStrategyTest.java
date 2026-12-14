@@ -68,6 +68,9 @@ public class ContentMetadataStrategyTest {
 
     @RetryingTest(3)
     public void testDetectV1Format() {
+        //= specification/s3-encryption/data-format/content-metadata.md#determining-s3ec-object-status
+        //= type=test
+        //# - If the metadata contains "x-amz-iv" and "x-amz-key" but no other version exclusive keys then the object MUST be considered as an S3EC-encrypted object using the V1 format.
         Map<String, String> metadata = new HashMap<>();
         metadata.put("x-amz-iv", "dGVzdC1pdi0xMi1i"); // base64 of "test-iv-12-b"
         metadata.put("x-amz-key", "ZW5jcnlwdGVkLWtleS1kYXRh"); // base64 of "encrypted-key-data"
@@ -470,6 +473,9 @@ public class ContentMetadataStrategyTest {
         //= specification/s3-encryption/data-format/content-metadata.md#determining-s3ec-object-status
         //= type=test
         //# If there are multiple mapkeys which are meant to be exclusive to different versions, such as "x-amz-key", "x-amz-key-v2", and "x-amz-3" then the S3EC SHOULD throw an exception.
+        //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
+        //= type=test
+        //# - If a mapkey exclusive to other (non-V2) format versions is present, the S3EC SHOULD throw an exception.
         S3EncryptionClientException exception = assertThrows(S3EncryptionClientException.class, () -> decodingStrategy.decode(getObjectRequest, response));
         assertTrue(exception.getMessage().contains("Content metadata is tampered, required metadata combination is illegal"));
     }
@@ -589,19 +595,30 @@ public class ContentMetadataStrategyTest {
                 //= specification/s3-encryption/data-format/content-metadata.md#algorithm-suite-and-message-format-version-compatibility
                 //= type=test
                 //# Objects encrypted with ALG_AES_256_CBC_IV16_NO_KDF MAY use either the V1 or V2 message format version.
-
+                //= specification/s3-encryption/data-format/content-metadata.md#determining-s3ec-object-status
+                //= type=test
+                //# - If the metadata contains "x-amz-iv" and "x-amz-key" but no other version exclusive keys then the object MUST be considered as an S3EC-encrypted object using the V1 format.
                 Arguments.of(v1Metadata, "V1", AlgorithmSuite.ALG_AES_256_CBC_IV16_NO_KDF),
                 //= specification/s3-encryption/data-format/content-metadata.md#algorithm-suite-and-message-format-version-compatibility
                 //= type=test
                 //# Objects encrypted with ALG_AES_256_CBC_IV16_NO_KDF MAY use either the V1 or V2 message format version.
+                //= specification/s3-encryption/data-format/content-metadata.md#determining-s3ec-object-status
+                //= type=test
+                //# - If the metadata contains "x-amz-iv" and "x-amz-key-v2" but no other version exclusive keys then the object MUST be considered as an S3EC-encrypted object using the V2 format.
                 Arguments.of(v2CbcMetadata, "V2", AlgorithmSuite.ALG_AES_256_CBC_IV16_NO_KDF),
                 //= specification/s3-encryption/data-format/content-metadata.md#algorithm-suite-and-message-format-version-compatibility
                 //= type=test
                 //# Objects encrypted with ALG_AES_256_GCM_IV12_TAG16_NO_KDF MUST use the V2 message format version only.
+                //= specification/s3-encryption/data-format/content-metadata.md#determining-s3ec-object-status
+                //= type=test
+                //# - If the metadata contains "x-amz-iv" and "x-amz-key-v2" but no other version exclusive keys then the object MUST be considered as an S3EC-encrypted object using the V2 format.
                 Arguments.of(v2Metadata, "V2", AlgorithmSuite.ALG_AES_256_GCM_IV12_TAG16_NO_KDF),
                 //= specification/s3-encryption/data-format/content-metadata.md#algorithm-suite-and-message-format-version-compatibility
                 //= type=test
                 //# Objects encrypted with ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY MUST use the V3 message format version only.
+                //= specification/s3-encryption/data-format/content-metadata.md#determining-s3ec-object-status
+                //= type=test
+                //# - If the metadata contains "x-amz-3" and "x-amz-d" and "x-amz-i" but no other version exclusive keys then the object MUST be considered an S3EC-encrypted object using the V3 format.
                 Arguments.of(v3Metadata, "V3", AlgorithmSuite.ALG_AES_256_GCM_HKDF_SHA512_COMMIT_KEY)
         );
     }
@@ -664,6 +681,12 @@ public class ContentMetadataStrategyTest {
                 metadata.get(MetadataKeyConstants.CONTENT_IV));
         assertEquals("AES/GCM/NoPadding",
                 metadata.get(MetadataKeyConstants.CONTENT_CIPHER));
+        //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
+        //= type=test
+        //# - The mapkey "x-amz-tag-len" MAY be present for V2 format objects.
+        //= specification/s3-encryption/data-format/content-metadata.md#content-metadata-mapkeys
+        //= type=test
+        //# - If the object is encrypted using AES-GCM for content encryption, then the the mapkey "x-amz-tag-len" MUST be present.
         assertEquals("128",
                 metadata.get(MetadataKeyConstants.CONTENT_CIPHER_TAG_LENGTH));
         assertEquals("kms+context",
