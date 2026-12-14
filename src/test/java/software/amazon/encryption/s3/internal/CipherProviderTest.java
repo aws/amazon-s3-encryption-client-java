@@ -301,11 +301,6 @@ public class CipherProviderTest {
 
         assertNotNull(cipher);
         //= specification/s3-encryption/decryption.md#cbc-decryption
-        //= type=exception
-        //= reason=Well cipher creation failure does throw an error, we do not catch the error and throw a reasonable message
-        //# If the cipher object cannot be created as described above,
-        //# Decryption MUST fail.
-        //= specification/s3-encryption/decryption.md#cbc-decryption
         //= type=TODO
         //# The error SHOULD detail why the cipher could not be initialized
         //# (such as CBC or PKCS5Padding is not supported by the underlying crypto provider).
