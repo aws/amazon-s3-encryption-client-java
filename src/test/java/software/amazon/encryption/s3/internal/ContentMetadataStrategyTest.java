@@ -20,6 +20,8 @@ import software.amazon.encryption.s3.materials.EncryptionMaterials;
 import software.amazon.encryption.s3.materials.MaterialsDescription;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Collections;
@@ -32,8 +34,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Answers.CALLS_REAL_METHODS;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.withSettings;
 import static org.mockito.Mockito.when;
 
 public class ContentMetadataStrategyTest {
@@ -768,6 +773,40 @@ public class ContentMetadataStrategyTest {
         assertEquals(MetadataKeyConstants.V3_ALG_AES_GCM, result.encryptedDataKey().keyProviderInfo());
         assertTrue(result.materialsDescription().containsKey("test-instruction"));
         assertEquals("material-desc-instruction", result.materialsDescription().get("test-instruction"));
+    }
+
+    @RetryingTest(3)
+    public void testLoadInstructionFileMetadataClosesStream() throws IOException {
+        Map<String, String> instructionMetadata = new HashMap<>();
+        instructionMetadata.put("x-amz-3", "ZW5jcnlwdGVkLWtleS1kYXRh");
+        instructionMetadata.put("x-amz-w", "02");
+
+        String instructionContent = metadataToString(instructionMetadata);
+
+        // Mock Instruction File Object
+        ByteArrayInputStream instructionStream = mock(ByteArrayInputStream.class,
+                withSettings().useConstructor((Object) instructionContent.getBytes()).defaultAnswer(CALLS_REAL_METHODS));
+        ResponseInputStream<GetObjectResponse> responseInputStream = new ResponseInputStream<>(GetObjectResponse.builder().build(), instructionStream);
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(responseInputStream);
+
+        Map<String, String> result = decodingStrategy.loadInstructionFileMetadata(getObjectRequest);
+        assertEquals(instructionMetadata, result);
+        verify(instructionStream).close();
+    }
+
+    @RetryingTest(3)
+    public void testLoadInstructionFileMetadataClosesStreamWhenParsingFails() throws IOException {
+        // Truncated JSON
+        String instructionContent = "{\"x-amz-3\": ";
+
+        // Mock Instruction File Object
+        ByteArrayInputStream instructionStream = mock(ByteArrayInputStream.class,
+                withSettings().useConstructor((Object) instructionContent.getBytes()).defaultAnswer(CALLS_REAL_METHODS));
+        ResponseInputStream<GetObjectResponse> responseInputStream = new ResponseInputStream<>(GetObjectResponse.builder().build(), instructionStream);
+        when(s3Client.getObject(any(GetObjectRequest.class))).thenReturn(responseInputStream);
+
+        assertThrows(UncheckedIOException.class, () -> decodingStrategy.loadInstructionFileMetadata(getObjectRequest));
+        verify(instructionStream).close();
     }
 
     private String metadataToString(Map<String, String> metadataMap) {

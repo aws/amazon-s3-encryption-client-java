@@ -3,6 +3,7 @@
 package software.amazon.encryption.s3.internal;
 
 import com.sun.xml.messaging.saaj.packaging.mime.internet.MimeUtility;
+import org.apache.commons.logging.LogFactory;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.protocols.jsoncore.JsonNode;
 import software.amazon.awssdk.protocols.jsoncore.JsonNodeParser;
@@ -397,9 +398,15 @@ public class ContentMetadataDecodingStrategy {
                 .key(request.key() + instructionFileSuffix)
                 .build();
 
-        ResponseInputStream<GetObjectResponse> instruction;
-        try {
-            instruction = instructionFileConfig_.getInstructionFile(instructionGetObjectRequest);
+        Map<String, String> metadata = new HashMap<>();
+        JsonNodeParser parser = JsonNodeParser.create();
+        // Close the stream to release the connection
+        try (ResponseInputStream<GetObjectResponse> instruction =
+                     instructionFileConfig_.getInstructionFile(instructionGetObjectRequest)) {
+            JsonNode objectNode = parser.parse(instruction);
+            for (Map.Entry<String, JsonNode> entry : objectNode.asObject().entrySet()) {
+                metadata.put(entry.getKey(), entry.getValue().asString());
+            }
         } catch (CompletionException | S3EncryptionClientException | NoSuchKeyException exception) {
             // This happens when the customer is attempting to decrypt an object
             // which is not encrypted with the S3 EC,
@@ -407,13 +414,8 @@ public class ContentMetadataDecodingStrategy {
             // or the instruction file is lost.
             throw new S3EncryptionClientException("Exception encountered while fetching Instruction File. Ensure the object you are" +
                     " attempting to decrypt has been encrypted using the S3 Encryption Client and instruction files are enabled.", exception);
-        }
-
-        Map<String, String> metadata = new HashMap<>();
-        JsonNodeParser parser = JsonNodeParser.create();
-        JsonNode objectNode = parser.parse(instruction);
-        for (Map.Entry<String, JsonNode> entry : objectNode.asObject().entrySet()) {
-            metadata.put(entry.getKey(), entry.getValue().asString());
+        } catch (IOException e) {
+            LogFactory.getLog(getClass()).debug("Unable to close instruction file stream.", e);
         }
         return metadata;
     }
