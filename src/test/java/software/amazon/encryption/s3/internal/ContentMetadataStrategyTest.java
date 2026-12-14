@@ -467,6 +467,9 @@ public class ContentMetadataStrategyTest {
                 .metadata(metadata)
                 .build();
 
+        //= specification/s3-encryption/data-format/content-metadata.md#determining-s3ec-object-status
+        //= type=test
+        //# If there are multiple mapkeys which are meant to be exclusive to different versions, such as "x-amz-key", "x-amz-key-v2", and "x-amz-3" then the S3EC SHOULD throw an exception.
         S3EncryptionClientException exception = assertThrows(S3EncryptionClientException.class, () -> decodingStrategy.decode(getObjectRequest, response));
         assertTrue(exception.getMessage().contains("Content metadata is tampered, required metadata combination is illegal"));
     }
