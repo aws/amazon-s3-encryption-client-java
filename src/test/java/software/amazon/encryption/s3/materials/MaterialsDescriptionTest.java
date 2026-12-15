@@ -121,6 +121,9 @@ public class MaterialsDescriptionTest {
         assertNotNull(rsaKeyring);
     }
 
+    //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
+    //= type=test
+    //# Two Materials Descriptions MUST be considered a match if and only if they contain exactly the same keys and values, regardless of entry order.
     @RetryingTest(3)
     public void testEquals() {
         // Create two identical MaterialsDescription objects
