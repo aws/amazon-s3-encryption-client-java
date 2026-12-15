@@ -155,7 +155,7 @@ public class AesKeyring extends RawKeyring<SecretKey> {
             //# OnDecrypt SHOULD throw an exception if it selects the primary wrapping key and the Materials Description in the decryption materials does not match the one provided on initialization.
             //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
             //= type=implication
-            //# If this would be a breaking change for an existing implementation, OnDecrypt MUST NOT throw for this reason.
+            //# If rejecting a mismatched Materials Description would be a breaking change for an existing implementation, OnDecrypt MUST NOT throw for this reason.
             //= specification/s3-encryption/materials/s3-aes-keyring.md#decryption-key-selection
             //# Two Materials Descriptions MUST be considered a match if and only if they contain exactly the same keys and values, regardless of entry order.
             // Find the appropriate key material to use for decryption
