@@ -15,6 +15,9 @@ jobs:
   Static_Analysis:
     uses: ./.github/workflows/static-analysis.yml
 
+  Duvet:
+    uses: ./.github/workflows/duvet.yml
+
   Build:
     strategy:
       fail-fast: false # TODO: Set to true once CI is stable
