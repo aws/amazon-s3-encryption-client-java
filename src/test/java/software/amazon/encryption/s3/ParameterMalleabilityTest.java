@@ -142,6 +142,9 @@ public class ParameterMalleabilityTest {
                 RequestBody.fromInputStream(response, response.response().contentLength()));
 
         // getObject fails
+        //= specification/s3-encryption/materials/s3-aes-keyring.md#initialization
+        //= type=test
+        //# If the caller does not provide the option to enable legacy wrapping algorithms, legacy wrapping algorithms MUST be disabled.
         assertThrows(Exception.class, () -> s3Client.getObject(builder -> builder.bucket(BUCKET).key(objectKey)));
 
         // Enabling unauthenticated modes also fail
