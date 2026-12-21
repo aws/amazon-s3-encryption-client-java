@@ -1,0 +1,8 @@
+{
+  "commonsRepository": {
+    "name": "aws-crypto-tools-commons",
+    "url": "https://github.com/aws/aws-crypto-tools-commons",
+    "branch": "main"
+  },
+  "product": "s3ec"
+}

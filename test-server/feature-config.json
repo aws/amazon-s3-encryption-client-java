@@ -1,0 +1,6 @@
+{
+  "supportedFeatures": [
+    "aws-kms"
+  ],
+  "unsupportedFeatures": []
+}
