@@ -26,3 +26,24 @@ jobs:
     with:
       version: ${{ matrix.version }}
       distribution: ${{ matrix.distribution }}
+
+  Commons_TestServer:
+    # The cross-language Tests in aws-crypto-tools-commons. The java-transition
+    # server builds from this commit and every other S3EC server from its
+    # configured branch, including java from main. Only the pairs with
+    # java-transition on one side run.
+    # This workflow also runs on pushes to every branch, and a pushed branch with
+    # a pull request already runs this job for the pull request.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main-3.x'
+    permissions:
+      contents: read
+      # GitHub OIDC, for the AWS role the Tests use (KMS key and S3 bucket).
+      id-token: write
+      # The called workflow reads Test-Server-Override lines from the pull request.
+      pull-requests: read
+    uses: aws/aws-crypto-tools-commons/.github/workflows/s3ec-test-server-reusable.yml@main
+    with:
+      focus: java-transition
+      # Only java-transition builds from this checkout; java clones main.
+      checkout-languages: java-transition
+      runner: codebuild-CryptoToolsCI-linux-amazon-s3-encryption-client-java-${{ github.run_id }}-${{ github.run_attempt }}
