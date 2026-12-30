@@ -6,12 +6,15 @@ import software.amazon.awssdk.core.retry.backoff.BackoffStrategy;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.encryption.s3.internal.InstructionFileConfig;
 import software.amazon.encryption.s3.algorithms.AlgorithmSuite;
+import software.amazon.encryption.s3.materials.AesKeyMaterial;
 import software.amazon.encryption.s3.materials.AesKeyring;
 import software.amazon.encryption.s3.materials.Keyring;
 import software.amazon.encryption.s3.materials.KmsKeyring;
 import software.amazon.encryption.s3.materials.MaterialsDescription;
 import software.amazon.encryption.s3.materials.PartialRsaKeyPair;
+import software.amazon.encryption.s3.materials.RawKeyMaterial;
 import software.amazon.encryption.s3.materials.RsaKeyring;
+import software.amazon.encryption.s3.model.AdditionalDecryptionKeyMaterial;
 import software.amazon.encryption.s3.model.CreateClientInput;
 import software.amazon.encryption.s3.model.CreateClientOutput;
 import software.amazon.encryption.s3.model.EncryptionAlgorithm;
@@ -20,6 +23,7 @@ import software.amazon.encryption.s3.model.KeyMaterial;
 import software.amazon.encryption.s3.service.CreateClientOperation;
 import software.amazon.smithy.java.server.RequestContext;
 
+import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -30,6 +34,8 @@ import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.RSAPublicKeySpec;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.nio.ByteBuffer;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -80,6 +86,20 @@ public class CreateClientOperationImpl implements CreateClientOperation {
                     aesBuilder.materialsDescription(MaterialsDescription.builder()
                             .putAll(key.getMaterialsDescription())
                             .build());
+                }
+                if (key.getAdditionalDecryptionKeyMaterial() != null
+                        && !key.getAdditionalDecryptionKeyMaterial().isEmpty()) {
+                    Map<MaterialsDescription, RawKeyMaterial<SecretKey>> additional = new LinkedHashMap<>();
+                    for (AdditionalDecryptionKeyMaterial entry : key.getAdditionalDecryptionKeyMaterial()) {
+                        MaterialsDescription description = entry.getMaterialsDescription() == null
+                                ? null
+                                : MaterialsDescription.builder().putAll(entry.getMaterialsDescription()).build();
+                        additional.put(description, AesKeyMaterial.aesBuilder()
+                                .materialsDescription(description)
+                                .keyMaterial(new SecretKeySpec(toBytes(entry.getAesKey()), "AES"))
+                                .build());
+                    }
+                    aesBuilder.additionalDecryptionKeyMaterial(additional);
                 }
                 keyring = aesBuilder.build();
             } else if (key.getRsaKey() != null) {
@@ -176,6 +196,12 @@ public class CreateClientOperationImpl implements CreateClientOperation {
                     .message(stackTrace)
                     .build();
         }
+    }
+
+    private static byte[] toBytes(ByteBuffer buffer) {
+        byte[] bytes = new byte[buffer.remaining()];
+        buffer.duplicate().get(bytes);
+        return bytes;
     }
 
     private static AlgorithmSuite getAlgorithmSuite(EncryptionAlgorithm input) {
