@@ -9,6 +9,7 @@ import software.amazon.encryption.s3.algorithms.AlgorithmSuite;
 import software.amazon.encryption.s3.materials.AesKeyring;
 import software.amazon.encryption.s3.materials.Keyring;
 import software.amazon.encryption.s3.materials.KmsKeyring;
+import software.amazon.encryption.s3.materials.MaterialsDescription;
 import software.amazon.encryption.s3.materials.PartialRsaKeyPair;
 import software.amazon.encryption.s3.materials.RsaKeyring;
 import software.amazon.encryption.s3.model.CreateClientInput;
@@ -72,10 +73,15 @@ public class CreateClientOperationImpl implements CreateClientOperation {
             if (key.getAesKey() != null) {
                 byte[] keyBytes = new byte[key.getAesKey().remaining()];
                 key.getAesKey().get(keyBytes);
-                keyring = AesKeyring.builder()
+                AesKeyring.Builder aesBuilder = AesKeyring.builder()
                         .wrappingKey(new SecretKeySpec(keyBytes, "AES"))
-                        .enableLegacyWrappingAlgorithms(input.getConfig().isEnableLegacyWrappingAlgorithms())
-                        .build();
+                        .enableLegacyWrappingAlgorithms(input.getConfig().isEnableLegacyWrappingAlgorithms());
+                if (key.getMaterialsDescription() != null) {
+                    aesBuilder.materialsDescription(MaterialsDescription.builder()
+                            .putAll(key.getMaterialsDescription())
+                            .build());
+                }
+                keyring = aesBuilder.build();
             } else if (key.getRsaKey() != null) {
                 try {
                     byte[] keyBytes = new byte[key.getRsaKey().remaining()];
