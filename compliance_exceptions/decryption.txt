@@ -1,0 +1,5 @@
+//= specification/s3-encryption/decryption.md#cbc-decryption
+//= type=exception
+//= reason=No test makes cipher creation fail. It only fails when the crypto provider does not support AES/CBC/PKCS5Padding, and the provider's exception then stops decryption.
+//# If the cipher object cannot be created as described above,
+//# Decryption MUST fail.
